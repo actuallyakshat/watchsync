@@ -108,21 +108,6 @@ fn centered(origin: (i32, i32), area: (u32, u32), window: (u32, u32)) -> (i32, i
     (mid(origin.0, area.0, window.0), mid(origin.1, area.1, window.1))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::centered;
-
-    #[test]
-    fn the_call_window_lands_in_the_middle_of_the_screen() {
-        // 1440×875 work area below a 25 px menu bar, 400×300 window.
-        assert_eq!(centered((0, 25), (1440, 875), (400, 300)), (520, 312));
-        // A second display to the left of the main one.
-        assert_eq!(centered((-1920, 0), (1920, 1080), (800, 600)), (-1360, 240));
-        // Bigger than the screen: pinned to its top-left, not off-screen.
-        assert_eq!(centered((0, 25), (1000, 700), (1200, 800)), (0, 25));
-    }
-}
-
 /// The Mac's full user name ("Akshat Dubey"), falling back to $USER.
 fn display_name() -> String {
     std::process::Command::new("id")
@@ -163,7 +148,19 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Bridge { cmd: cmd_tx })
         .manage(hotkeys::Hotkeys::default())
-        .invoke_handler(tauri::generate_handler![send, player_setup, install_player, install_croc, show_call, hotkeys::set_call_shortcuts, output::output_is_speakers, screen::choose_share, share_sound::share_sound_available, share_sound::start_share_sound, share_sound::stop_share_sound])
+        .invoke_handler(tauri::generate_handler![
+            send,
+            player_setup,
+            install_player,
+            install_croc,
+            show_call,
+            hotkeys::set_call_shortcuts,
+            output::output_is_speakers,
+            screen::choose_share,
+            share_sound::share_sound_available,
+            share_sound::start_share_sound,
+            share_sound::stop_share_sound,
+        ])
         .setup(move |app| {
             // Push every engine snapshot to the window.
             let handle = app.handle().clone();
@@ -209,4 +206,19 @@ pub fn run() {
             share_sound::stop();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::centered;
+
+    #[test]
+    fn the_call_window_lands_in_the_middle_of_the_screen() {
+        // 1440×875 work area below a 25 px menu bar, 400×300 window.
+        assert_eq!(centered((0, 25), (1440, 875), (400, 300)), (520, 312));
+        // A second display to the left of the main one.
+        assert_eq!(centered((-1920, 0), (1920, 1080), (800, 600)), (-1360, 240));
+        // Bigger than the screen: pinned to its top-left, not off-screen.
+        assert_eq!(centered((0, 25), (1000, 700), (1200, 800)), (0, 25));
+    }
 }

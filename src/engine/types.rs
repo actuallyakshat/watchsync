@@ -305,6 +305,22 @@ pub(super) fn clean_chat(text: &str) -> Option<String> {
     clean_line(text, MAX_CHAT)
 }
 
+/// One line, trimmed, at most `limit` characters; None if empty.
+fn clean_line(text: &str, limit: usize) -> Option<String> {
+    let one_line: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(limit)
+        .collect();
+    let t = one_line.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// One line, trimmed, at most MAX_NAME characters; None if empty.
+pub(super) fn clean_name(name: &str) -> Option<String> {
+    clean_line(name, MAX_NAME)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,20 +346,4 @@ mod tests {
         assert_eq!(clean_name("\t\n "), None);
         assert_eq!(clean_name(&"a".repeat(80)).unwrap().len(), MAX_NAME);
     }
-}
-
-/// One line, trimmed, at most `limit` characters; None if empty.
-fn clean_line(text: &str, limit: usize) -> Option<String> {
-    let one_line: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .take(limit)
-        .collect();
-    let t = one_line.trim();
-    (!t.is_empty()).then(|| t.to_string())
-}
-
-/// One line, trimmed, at most MAX_NAME characters; None if empty.
-pub(super) fn clean_name(name: &str) -> Option<String> {
-    clean_line(name, MAX_NAME)
 }
