@@ -18,7 +18,11 @@ export function savedShortcuts(): Shortcuts {
 }
 
 export function saveShortcuts(s: Shortcuts) {
-  localStorage.setItem(SHORTCUTS_KEY, JSON.stringify(s));
+  try {
+    localStorage.setItem(SHORTCUTS_KEY, JSON.stringify(s));
+  } catch {
+    // Storage full or unavailable.
+  }
 }
 
 /** A key press as a shortcut, or null if it's only modifiers or has none. */

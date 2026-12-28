@@ -27,7 +27,7 @@ interface Props {
   onSubScale: (scale: number) => void;
 }
 
-/** Subtitle sizes, in 10% steps (the engine allows 50–300%). */
+/** Subtitle sizes, in 10% steps snapped to the engine's 5% grid (50–300%). */
 const SUB_MIN = 0.5;
 const SUB_MAX = 3;
 const SUB_STEP = 0.1;

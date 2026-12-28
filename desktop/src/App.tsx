@@ -116,7 +116,9 @@ export function App() {
         t instanceof HTMLSelectElement ||
         (t instanceof HTMLElement && t.isContentEditable) ||
         e.metaKey ||
-        e.ctrlKey
+        e.ctrlKey ||
+        e.altKey ||
+        e.repeat
       )
         return;
       if (e.code === "Space") {
@@ -148,7 +150,7 @@ export function App() {
         version={version}
         update={updater.state}
         onCopyInvite={async () => {
-          if (snap.invite_link) await writeText(snap.invite_link);
+          if (snap.invite_link) await writeText(snap.invite_link).catch(() => {});
         }}
         onChat={(text) => void send({ type: "chat", text })}
         onReact={(reaction) => void send({ type: "react", reaction })}

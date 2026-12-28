@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Offer, SendMethod, Snapshot, Transfer } from "../api";
 import { formatSize, movieTitle } from "../format";
+import { useInstallAction } from "../useInstallAction";
 
 interface Props {
   snap: Snapshot;
@@ -18,25 +19,12 @@ interface Props {
 /** Sending and getting the movie file itself: directly, or with croc. */
 export function Files({ snap, crocInstalled, crocOutdated, hasBrew, onInstallCroc, onShare, onStopSharing, onGet, onCancel }: Props) {
   const [needCroc, setNeedCroc] = useState(false);
-  const [installing, setInstalling] = useState(false);
-  const [installError, setInstallError] = useState<string | null>(null);
+  const { busy: installing, error: installError, run: install } = useInstallAction(onInstallCroc, () => setNeedCroc(false));
 
   /** Only croc transfers need croc installed. */
   const withCroc = (method: SendMethod, action: () => void) => () => {
     if (method === "direct" || crocInstalled) action();
     else setNeedCroc(true);
-  };
-  const install = async () => {
-    setInstalling(true);
-    setInstallError(null);
-    try {
-      await onInstallCroc();
-      setNeedCroc(false);
-    } catch (e) {
-      setInstallError(String(e));
-    } finally {
-      setInstalling(false);
-    }
   };
 
   // Offer copies only to people who don't already have the right one.
@@ -88,34 +76,31 @@ export function Files({ snap, crocInstalled, crocOutdated, hasBrew, onInstallCro
       )}
 
       {crocInstalled && crocOutdated && (canShare || offers.some((o) => o.method === "croc")) && (
-        <div className="croc-setup" role="status">
-          <p>
-            Your croc is an old version, so croc transfers always go through croc's public relay, which is slow. Newer
-            croc connects your Macs directly when it can (your friend needs it too).
-            {!hasBrew && " Update it in Terminal with: brew upgrade croc"}
-          </p>
-          {hasBrew && (
-            <button className="primary" onClick={install} disabled={installing}>
-              {installing ? "Updating croc…" : "Update croc"}
-            </button>
-          )}
-          {installError && <p className="error-text">{installError}</p>}
-        </div>
+        <CrocSetupNotice
+          role="status"
+          message="Your croc is an old version, so croc transfers always go through croc's public relay, which is slow. Newer croc connects your Macs directly when it can (your friend needs it too)."
+          manualHint="Update it in Terminal with: brew upgrade croc"
+          buttonLabel="Update croc"
+          busyLabel="Updating croc…"
+          hasBrew={hasBrew}
+          installing={installing}
+          error={installError}
+          onInstall={install}
+        />
       )}
 
       {needCroc && !crocInstalled && (
-        <div className="croc-setup" role="alert">
-          <p>
-            This uses croc, a free file-transfer tool. It isn't on this Mac yet.
-            {!hasBrew && " Install it in Terminal with: brew install croc"}
-          </p>
-          {hasBrew && (
-            <button className="primary" onClick={install} disabled={installing}>
-              {installing ? "Installing croc…" : "Install croc"}
-            </button>
-          )}
-          {installError && <p className="error-text">{installError}</p>}
-        </div>
+        <CrocSetupNotice
+          role="alert"
+          message="This uses croc, a free file-transfer tool. It isn't on this Mac yet."
+          manualHint="Install it in Terminal with: brew install croc"
+          buttonLabel="Install croc"
+          busyLabel="Installing croc…"
+          hasBrew={hasBrew}
+          installing={installing}
+          error={installError}
+          onInstall={install}
+        />
       )}
 
       {visible.length > 0 && (
@@ -126,6 +111,43 @@ export function Files({ snap, crocInstalled, crocOutdated, hasBrew, onInstallCro
         </ul>
       )}
     </section>
+  );
+}
+
+function CrocSetupNotice({
+  role,
+  message,
+  manualHint,
+  buttonLabel,
+  busyLabel,
+  hasBrew,
+  installing,
+  error,
+  onInstall,
+}: {
+  role: "status" | "alert";
+  message: string;
+  manualHint: string;
+  buttonLabel: string;
+  busyLabel: string;
+  hasBrew: boolean;
+  installing: boolean;
+  error: string | null;
+  onInstall: () => void;
+}) {
+  return (
+    <div className="croc-setup" role={role}>
+      <p>
+        {message}
+        {!hasBrew && ` ${manualHint}`}
+      </p>
+      {hasBrew && (
+        <button className="primary" onClick={onInstall} disabled={installing}>
+          {installing ? busyLabel : buttonLabel}
+        </button>
+      )}
+      {error && <p className="error-text">{error}</p>}
+    </div>
   );
 }
 
