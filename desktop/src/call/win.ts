@@ -20,8 +20,12 @@ export function startResize() {
 export function onResized(f: (width: number, height: number) => void): Promise<() => void> {
   const w = getCurrentWindow();
   return w.onResized(async ({ payload }) => {
-    const scale = await w.scaleFactor();
-    f(payload.width / scale, payload.height / scale);
+    try {
+      const scale = await w.scaleFactor();
+      f(payload.width / scale, payload.height / scale);
+    } catch {
+      // Window closed mid-resize.
+    }
   });
 }
 
@@ -35,7 +39,7 @@ interface Positions {
 function load(): Positions {
   try {
     const p = JSON.parse(localStorage.getItem(POSITION_KEY) ?? "null");
-    return p && typeof p.at === "object" ? p : { at: {} };
+    return p && typeof p.at === "object" && p.at !== null ? p : { at: {} };
   } catch {
     return { at: {} };
   }
@@ -69,19 +73,27 @@ export async function restorePosition(width: number) {
 }
 
 /** Remember where the person drags the window. */
-export function rememberPosition(): Promise<() => void> {
+export async function rememberPosition(): Promise<() => void> {
   const w = getCurrentWindow();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return w.onMoved(({ payload }) => {
+  const unlisten = await w.onMoved(({ payload }) => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      const m = await currentMonitor();
-      if (!m) return;
-      const name = m.name ?? "";
-      const saved = load();
-      saved.at[name] = { x: payload.x / m.scaleFactor, y: payload.y / m.scaleFactor };
-      saved.last = name;
-      localStorage.setItem(POSITION_KEY, JSON.stringify(saved));
+      try {
+        const m = await currentMonitor();
+        if (!m) return;
+        const name = m.name ?? "";
+        const saved = load();
+        saved.at[name] = { x: payload.x / m.scaleFactor, y: payload.y / m.scaleFactor };
+        saved.last = name;
+        localStorage.setItem(POSITION_KEY, JSON.stringify(saved));
+      } catch {
+        // Ignore storage errors or a window closed before the debounce fires.
+      }
     }, 400);
   });
+  return () => {
+    clearTimeout(timer);
+    unlisten();
+  };
 }

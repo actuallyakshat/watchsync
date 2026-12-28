@@ -84,7 +84,9 @@ export function useTooltip(): Tip | null {
     if (tip && !tip.el.isConnected) setTip(null);
   });
   if (tip && !tip.el.isConnected) return null;
-  return tip ? { el: tip.el, text: tip.el.getAttribute("data-tip") ?? tip.text } : null;
+  if (!tip) return null;
+  const current = tip.el.getAttribute("data-tip") ?? tip.text;
+  return current ? { el: tip.el, text: current } : null;
 }
 
 /** The tooltip, above its element (below if there's no room), kept inside

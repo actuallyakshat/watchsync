@@ -6,7 +6,7 @@
 export type TileKind = "cam" | "screen";
 
 export interface TileRef {
-  /** The person's id, plus ":screen" for their screen. "" is you. */
+  /** The person's id, plus ":screen" for their screen. "self" is you. */
   key: string;
   kind: TileKind;
   /** Your own camera or screen. */

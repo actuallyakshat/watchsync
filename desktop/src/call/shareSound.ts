@@ -33,7 +33,9 @@ export async function startShareSound(): Promise<SharedSound | null> {
     const out = ctx.createMediaStreamDestination();
     out.channelCount = 2;
     node.connect(out);
-    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+    if (ctx.state === "suspended") {
+      await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 800))]);
+    }
     // Not running means silence: say it failed rather than send nothing.
     if (ctx.state !== "running") throw new Error(`audio ${ctx.state}`);
     const track = out.stream.getAudioTracks()[0];
@@ -51,6 +53,7 @@ export async function startShareSound(): Promise<SharedSound | null> {
       },
     };
   } catch (e) {
+    channel.onmessage = () => {};
     console.warn("couldn't share the Mac's sound", e);
     void invoke("stop_share_sound").catch(() => {});
     void ctx?.close().catch(() => {});

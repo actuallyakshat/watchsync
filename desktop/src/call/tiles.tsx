@@ -3,6 +3,7 @@
 // the big spot (or unpin it), and set how loud it is.
 import { useEffect, useRef } from "react";
 import { MicIcon, PinIcon, ShareScreenIcon, VolumeIcon } from "../components/Icons";
+import { pathLabel } from "./callMedia";
 import type { TileKind } from "./layout";
 import type { Remote, Size } from "./mesh";
 
@@ -127,17 +128,8 @@ export function Tile({
         {label}
         {!screen && !person.mic && <MicIcon off />}
         {relayed && (
-          <span
-            className="tile-path"
-            data-tip={
-              person.iroh === "direct"
-                ? "The call goes through iroh's link, which is still direct, Mac to Mac"
-                : person.iroh === "relayed"
-                  ? "No direct connection: relayed through iroh's servers"
-                  : "The call goes through iroh"
-            }
-          >
-            {person.iroh === "direct" ? "via iroh · direct" : person.iroh === "relayed" ? "via iroh relay" : "via iroh"}
+          <span className="tile-path" data-tip={pathLabel("relay", person.iroh, "tip")}>
+            {pathLabel("relay", person.iroh, "short")}
           </span>
         )}
       </span>
