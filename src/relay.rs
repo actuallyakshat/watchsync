@@ -85,9 +85,21 @@ struct State {
     /// Two people (or someone and us) share one address: no relay for them.
     ambiguous: HashSet<Ipv4Addr>,
     links: HashMap<EndpointId, Connection>,
+    /// Every live relay connection (including duplicates not stored in `links`),
+    /// so `Relay::drop` closes all of them.
+    open: HashMap<usize, Connection>,
+    closed: bool,
     dialing: HashSet<EndpointId>,
     next_frame: u16,
     next_txid: u64,
+}
+
+impl State {
+    fn remove_alloc(&mut self, client: &SocketAddrV4) {
+        if let Some(a) = self.allocs.remove(client) {
+            self.ports.remove(&a.port);
+        }
+    }
 }
 
 struct Inner {
@@ -124,9 +136,13 @@ impl Drop for Relay {
         for t in &self.tasks {
             t.abort();
         }
-        for c in self.inner.state.lock().unwrap().links.values() {
+        let mut st = self.inner.state.lock().unwrap();
+        st.closed = true;
+        for c in st.open.values() {
             c.close(0u32.into(), b"left");
         }
+        st.open.clear();
+        st.links.clear();
     }
 }
 
@@ -307,9 +323,7 @@ impl Inner {
                     return error(437, "Allocation Mismatch");
                 }
                 if secs == 0 {
-                    if let Some(a) = st.allocs.remove(&from) {
-                        st.ports.remove(&a.port);
-                    }
+                    st.remove_alloc(&from);
                 } else if let Some(a) = st.allocs.get_mut(&from) {
                     a.expires = Instant::now() + Duration::from_secs(secs.into());
                 }
@@ -376,9 +390,10 @@ impl Inner {
         };
         let bytes = match channel {
             Some(ch) => {
+                let Ok(len) = u16::try_from(data.len()) else { return };
                 let mut b = Vec::with_capacity(4 + data.len());
                 b.extend_from_slice(&ch.to_be_bytes());
-                b.extend_from_slice(&(data.len() as u16).to_be_bytes());
+                b.extend_from_slice(&len.to_be_bytes());
                 b.extend_from_slice(data);
                 b
             }
@@ -444,10 +459,17 @@ fn send_frames(link: &Connection, frame: u16, to_port: u16, from_port: u16, data
     }
 }
 
+struct PartialFrame {
+    started: Instant,
+    to: u16,
+    from: u16,
+    parts: Vec<Option<Bytes>>,
+}
+
 /// Puts split packets back together.
 #[derive(Default)]
 struct Reassembler {
-    partial: HashMap<u16, (Instant, u16, u16, Vec<Option<Bytes>>)>,
+    partial: HashMap<u16, PartialFrame>,
 }
 
 impl Reassembler {
@@ -468,15 +490,30 @@ impl Reassembler {
             return None;
         }
         let now = Instant::now();
-        self.partial.retain(|_, p| now.duration_since(p.0) < REASSEMBLY);
-        let entry = self.partial.entry(id).or_insert_with(|| (now, to, from, vec![None; count]));
-        if entry.3.len() != count {
-            *entry = (now, to, from, vec![None; count]);
+        self.partial.retain(|_, p| now.duration_since(p.started) < REASSEMBLY);
+        let entry = self.partial.entry(id).or_insert_with(|| PartialFrame {
+            started: now,
+            to,
+            from,
+            parts: vec![None; count],
+        });
+        if (entry.to, entry.from, entry.parts.len()) != (to, from, count) {
+            *entry = PartialFrame {
+                started: now,
+                to,
+                from,
+                parts: vec![None; count],
+            };
         }
-        entry.3[part] = Some(Bytes::copy_from_slice(body));
-        if entry.3.iter().all(Option::is_some) {
-            let (_, to, from, parts) = self.partial.remove(&id)?;
-            return Some((to, from, parts.into_iter().flatten().flat_map(|b| b.to_vec()).collect()));
+        entry.parts[part] = Some(Bytes::copy_from_slice(body));
+        if entry.parts.iter().all(Option::is_some) {
+            let done = self.partial.remove(&id)?;
+            let total: usize = done.parts.iter().flatten().map(Bytes::len).sum();
+            let mut out = Vec::with_capacity(total);
+            for p in done.parts.into_iter().flatten() {
+                out.extend_from_slice(&p);
+            }
+            return Some((done.to, done.from, out));
         }
         None
     }
@@ -508,15 +545,22 @@ async fn accept(inner: Arc<Inner>, mut incoming: mpsc::UnboundedReceiver<Connect
 /// Receive a friend's packets until the connection closes.
 async fn read_link(inner: Arc<Inner>, conn: Connection) {
     let id = conn.remote_id();
+    let conn_id = conn.stable_id();
     let from_ip = virtual_ip(&id.to_string());
     {
         let mut st = inner.state.lock().unwrap();
+        if st.closed {
+            drop(st);
+            conn.close(0u32.into(), b"left");
+            return;
+        }
         // Only people in the room (or just gone) may use our relay.
         if !st.peers.values().any(|p| p.id == id) || st.ambiguous.contains(&from_ip) {
             drop(st);
             conn.close(0u32.into(), b"not in the room");
             return;
         }
+        st.open.insert(conn_id, conn.clone());
         st.links.entry(id).or_insert_with(|| conn.clone());
     }
     let mut parts = Reassembler::default();
@@ -526,7 +570,8 @@ async fn read_link(inner: Arc<Inner>, conn: Connection) {
         }
     }
     let mut st = inner.state.lock().unwrap();
-    if st.links.get(&id).is_some_and(|c| c.stable_id() == conn.stable_id()) {
+    st.open.remove(&conn_id);
+    if st.links.get(&id).is_some_and(|c| c.stable_id() == conn_id) {
         st.links.remove(&id);
     }
 }
@@ -540,9 +585,7 @@ async fn housekeeping(inner: Arc<Inner>) {
         let mut st = inner.state.lock().unwrap();
         let expired: Vec<SocketAddrV4> = st.allocs.iter().filter(|(_, a)| a.expires < now).map(|(c, _)| *c).collect();
         for c in expired {
-            if let Some(a) = st.allocs.remove(&c) {
-                st.ports.remove(&a.port);
-            }
+            st.remove_alloc(&c);
         }
         let gone: Vec<(Ipv4Addr, EndpointId)> = st
             .peers
@@ -594,5 +637,14 @@ mod tests {
 
         // Too little room for anything useful: nothing sent.
         assert!(frames(40, 1, 1, 1, b"x").is_empty());
+
+        // Frame ID reuse across different ports discards the stale partial packet.
+        let mut r = Reassembler::default();
+        let old = frames(1200, 42, 50000, 50001, &data);
+        let new = frames(1200, 42, 50010, 50011, &data);
+        assert!(r.add(&old[0]).is_none());
+        assert!(r.add(&new[1]).is_none());
+        assert!(r.add(&new[2]).is_none());
+        assert_eq!(r.add(&new[0]), Some((50010, 50011, data)));
     }
 }

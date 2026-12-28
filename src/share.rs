@@ -99,6 +99,7 @@ pub fn safe_file_name(name: &str) -> Option<String> {
 }
 
 /// Free space (bytes) on the disk holding `dir`, from `df`.
+/// Note: assumes the filesystem column from `df -k` contains no spaces.
 pub fn free_space(dir: &Path) -> Option<u64> {
     let out = std::process::Command::new("df").arg("-k").arg(dir).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -170,12 +171,15 @@ pub fn parse_line(line: &str) -> Line {
         ..Default::default()
     };
     let rest = &t[pct_at..];
-    if let (Some(a), Some(b)) = (rest.find('('), rest.find(')')) {
-        let mut parts = rest[a + 1..b].split(", ");
+    if let Some(a) = rest.find('(')
+        && let Some(b_rel) = rest[a + 1..].find(')')
+    {
+        let mut parts = rest[a + 1..a + 1 + b_rel].split(", ");
         p.amount = parts.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         p.speed = parts.next().map(|s| s.trim().to_string());
-        if let (Some(c), Some(d)) = (rest.find('['), rest.find(']'))
-            && let Some((_, left)) = rest[c + 1..d].split_once(':')
+        if let Some(c) = rest.find('[')
+            && let Some(d_rel) = rest[c + 1..].find(']')
+            && let Some((_, left)) = rest[c + 1..c + 1 + d_rel].split_once(':')
         {
             p.eta = Some(left.to_string());
         }
@@ -204,6 +208,15 @@ impl LineSplitter {
         }
         lines
     }
+
+    pub fn finish(&mut self) -> Option<String> {
+        if self.buf.is_empty() {
+            return None;
+        }
+        let line = String::from_utf8_lossy(&self.buf).into_owned();
+        self.buf.clear();
+        Some(line)
+    }
 }
 
 // ------------------------------------------------------------------ processes
@@ -213,6 +226,9 @@ impl LineSplitter {
 static PIDS: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 
 fn track(pid: u32, add: bool) {
+    if pid == 0 {
+        return;
+    }
     let mut g = PIDS.lock().unwrap();
     let set = g.get_or_insert_with(HashSet::new);
     if add {
@@ -226,7 +242,9 @@ fn track(pid: u32, add: bool) {
 pub fn kill_all() {
     let pids: Vec<u32> = PIDS.lock().unwrap().as_ref().map(|s| s.iter().copied().collect()).unwrap_or_default();
     for pid in pids {
-        let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+        if pid != 0 {
+            let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+        }
     }
 }
 
@@ -247,12 +265,6 @@ pub enum TransferEvent {
 /// A running croc. Dropping it stops the transfer (if it's still running).
 pub struct Croc {
     pid: u32,
-}
-
-impl Croc {
-    pub fn pid(&self) -> u32 {
-        self.pid
-    }
 }
 
 impl Drop for Croc {
@@ -323,6 +335,9 @@ pub fn start(id: u64, job: Job, code: &str, events: mpsc::UnboundedSender<(u64, 
                     let _ = tx.send(line);
                 }
             }
+            if let Some(line) = split.finish() {
+                let _ = tx.send(line);
+            }
         });
     }
     drop(line_tx);
@@ -337,13 +352,13 @@ pub fn start(id: u64, job: Job, code: &str, events: mpsc::UnboundedSender<(u64, 
         }
     });
     tokio::spawn(async move {
-        let mut awake: Option<Child> = None;
+        let mut awake: Option<Awake> = None;
         let mut last = String::new();
         while let Some(line) = line_rx.recv().await {
             match parse_line(&line) {
                 Line::Started => {
                     if awake.is_none() {
-                        awake = keep_awake(pid);
+                        awake = Some(Awake(keep_awake(pid)));
                     }
                     let _ = events.send((id, TransferEvent::Started));
                 }
@@ -361,12 +376,7 @@ pub fn start(id: u64, job: Job, code: &str, events: mpsc::UnboundedSender<(u64, 
             Ok(s) if s.success() => Ok(()),
             _ => Err(if last.is_empty() { "croc stopped".into() } else { last }),
         };
-        if let Some(mut a) = awake.take() {
-            let _ = a.start_kill();
-            if let Some(p) = a.id() {
-                track(p, false);
-            }
-        }
+        drop(awake);
         track(pid, false);
         let _ = events.send((id, TransferEvent::Finished(result)));
     });
@@ -441,13 +451,16 @@ struct Request {
 pub struct Direct {
     _stop: oneshot::Sender<()>,
     /// Sender: the ticket to withdraw if nobody has used it yet.
-    ticket: Option<(Outbox, (String, String))>,
+    ticket: Option<(Outbox, (String, String), u64)>,
 }
 
 impl Drop for Direct {
     fn drop(&mut self) {
-        if let Some((outbox, key)) = self.ticket.take() {
-            outbox.0.lock().unwrap().remove(&key);
+        if let Some((outbox, key, id)) = self.ticket.take() {
+            let mut map = outbox.0.lock().unwrap();
+            if map.get(&key).is_some_and(|t| t.id == id) {
+                map.remove(&key);
+            }
         }
     }
 }
@@ -480,7 +493,7 @@ impl Outbox {
         self.0.lock().unwrap().insert(key.clone(), ticket);
         Direct {
             _stop: stop_tx,
-            ticket: Some((self.clone(), key)),
+            ticket: Some((self.clone(), key, id)),
         }
     }
 
@@ -574,6 +587,7 @@ async fn send_file(
 
 /// Where a direct download collects its bytes until complete: hidden, and
 /// named after the copy, so a later try resumes only the same copy.
+/// `name` must already be sanitized with [`safe_file_name`].
 pub fn partial_path(downloads: &Path, name: &str, fingerprint: &str) -> PathBuf {
     downloads.join(format!(".{name}.{fingerprint}.part"))
 }
@@ -684,7 +698,8 @@ async fn receive_on(
         let _ = events.send((id, TransferEvent::Progress(p)));
     }
     // "Got it all", then give the sender a moment to hear it and hang up.
-    send.write_u8(1).await?;
+    // The file is already renamed into `dest`, so a drop here isn't a failure.
+    let _ = send.write_u8(1).await;
     let _ = send.finish();
     let _ = timeout(Duration::from_secs(5), conn.closed()).await;
     Ok(())
@@ -811,6 +826,12 @@ mod tests {
         assert!(got[1].starts_with('\u{fffd}'));
         assert!(matches!(parse_line(&got[1]), Line::Progress(Progress { percent: 2, .. })));
         assert_eq!(parse_line("connecting..."), Line::Other);
+        // Reversed parens/brackets after "% |" don't panic.
+        assert_eq!(parse_line("50% | | ) ( ] ["), Line::Progress(Progress { percent: 50, ..Default::default() }));
+        let mut tail = LineSplitter::default();
+        assert!(tail.push(b"final error without newline").is_empty());
+        assert_eq!(tail.finish().as_deref(), Some("final error without newline"));
+        assert_eq!(tail.finish(), None);
     }
 
     #[test]
@@ -852,6 +873,18 @@ mod tests {
         assert_eq!(parse_version("croc version dev"), None);
         assert!(parse_version("croc version v11.3.2").unwrap() < DIRECT_CROC);
         assert!(parse_version("croc version 11.3.3").unwrap() >= DIRECT_CROC);
+    }
+
+    #[test]
+    fn stale_direct_drop_keeps_newer_ticket() {
+        let outbox = Outbox::default();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let first = outbox.allow(1, "peer", "offer", Path::new("/tmp/a"), 1, tx.clone());
+        let second = outbox.allow(2, "peer", "offer", Path::new("/tmp/b"), 2, tx);
+        drop(first);
+        assert_eq!(outbox.0.lock().unwrap().get(&("peer".into(), "offer".into())).map(|t| t.id), Some(2));
+        drop(second);
+        assert!(outbox.0.lock().unwrap().is_empty());
     }
 
     #[test]
