@@ -121,6 +121,8 @@ static SOCKET_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Extra mpv arguments for every launch. Tests use this to run headless.
 static EXTRA_ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
+/// Set extra mpv CLI flags before the first [`Mpv::launch`]; subsequent calls
+/// are ignored because the list lives in a `OnceLock`.
 pub fn set_extra_args(args: Vec<String>) {
     let _ = EXTRA_ARGS.set(args);
 }
@@ -175,21 +177,37 @@ pub fn install_with_brew() -> Result<()> {
     brew_install("mpv")
 }
 
-/// `brew install <formula>` (blocking).
+/// `brew install <formula>` (blocking). Assumes the installed binary is named
+/// the same as `formula`.
 pub fn brew_install(formula: &str) -> Result<()> {
-    let brew = find_brew().ok_or_else(|| anyhow!("Homebrew is not installed"))?;
-    let out = std::process::Command::new(brew)
-        .args(["install", formula])
-        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
-        .output()
-        .context("couldn't run brew")?;
+    let out = run_brew(&["install", formula], false)?;
     if out.status.success() && find_program(formula).is_some() {
         Ok(())
     } else {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error");
+        let last = stderr_last_line(&out.stderr).unwrap_or_else(|| "unknown error".into());
         bail!("brew install {formula} failed: {last}")
     }
+}
+
+/// Run Homebrew with `args` (blocking), optionally letting brew auto-update.
+pub(crate) fn run_brew(args: &[&str], auto_update: bool) -> Result<std::process::Output> {
+    let brew = find_brew().ok_or_else(|| anyhow!("Homebrew is not installed"))?;
+    let mut cmd = std::process::Command::new(brew);
+    cmd.args(args);
+    if !auto_update {
+        cmd.env("HOMEBREW_NO_AUTO_UPDATE", "1");
+    }
+    cmd.output().context("couldn't run brew")
+}
+
+/// Last non-empty line of a command's stderr (lossy UTF-8), if any.
+pub(crate) fn stderr_last_line(stderr: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_string)
 }
 
 fn find_mpv() -> Result<PathBuf> {
@@ -197,7 +215,8 @@ fn find_mpv() -> Result<PathBuf> {
 }
 
 impl Mpv {
-    /// Start mpv paused at `start` seconds.
+    /// Start mpv paused at `start` seconds. Overwrites the process-global
+    /// `PLAYER_PID` tracked by [`kill_player`].
     pub async fn launch(
         file: &Path,
         start: f64,
@@ -210,7 +229,7 @@ impl Mpv {
             .join(format!("watchsync-{}-{n}.sock", std::process::id()));
         let _ = std::fs::remove_file(&socket);
 
-        let child = Command::new(bin)
+        let mut child = Command::new(bin)
             .arg(format!("--input-ipc-server={}", socket.display()))
             .arg("--pause")
             .arg(format!("--start={start:.3}"))
@@ -237,81 +256,23 @@ impl Mpv {
         let pid = child.id().unwrap_or(0);
         PLAYER_PID.store(pid, Ordering::SeqCst);
 
-        // Wait for mpv to create its socket.
-        let mut child = child;
-        let mut stream = None;
-        for _ in 0..100 {
-            if let Ok(s) = UnixStream::connect(&socket).await {
-                stream = Some(s);
-                break;
+        // Wait for mpv to create its socket; clean up PID and socket on early failure.
+        let stream = match wait_for_socket(&mut child, &socket).await {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = PLAYER_PID.compare_exchange(pid, 0, Ordering::SeqCst, Ordering::SeqCst);
+                let _ = std::fs::remove_file(&socket);
+                return Err(e);
             }
-            if let Ok(Some(status)) = child.try_wait() {
-                bail!(
-                    "The video player (mpv) quit right away ({status}). \
-                     Try reinstalling it: brew reinstall mpv"
-                );
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        let stream = stream.ok_or_else(|| anyhow!("mpv did not open its control socket"))?;
-        let (read_half, mut write_half) = stream.into_split();
-
-        let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-        tokio::spawn(async move {
-            while let Some(line) = rx.recv().await {
-                if write_half.write_all(line.as_bytes()).await.is_err()
-                    || write_half.write_all(b"\n").await.is_err()
-                {
-                    break;
-                }
-            }
-        });
-
-        let pending: Pending = Arc::default();
-        let pending_r = pending.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(read_half).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let Ok(v) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
-                if let Some(event) = v.get("event").and_then(Value::as_str) {
-                    let ev = match event {
-                        "property-change" if v["name"] == "pause" => {
-                            v["data"].as_bool().map(MpvEvent::Pause)
-                        }
-                        "property-change" if v["name"] == "fullscreen" => {
-                            v["data"].as_bool().map(MpvEvent::Fullscreen)
-                        }
-                        "property-change" if v["name"] == "sub-scale" => {
-                            v["data"].as_f64().map(MpvEvent::SubScale)
-                        }
-                        "playback-restart" => Some(MpvEvent::PlaybackRestart),
-                        _ => None,
-                    };
-                    if let Some(ev) = ev {
-                        let _ = events.send(ev);
-                    }
-                } else if let Some(id) = v.get("request_id").and_then(Value::as_u64) {
-                    let reply = if v["error"] == "success" {
-                        Ok(v.get("data").cloned().unwrap_or(Value::Null))
-                    } else {
-                        Err(anyhow!("mpv: {}", v["error"]))
-                    };
-                    if let Some(waiter) = pending_r.lock().unwrap().remove(&id) {
-                        let _ = waiter.send(reply);
-                    }
-                }
-            }
-            let _ = events.send(MpvEvent::Exited);
-        });
+        };
+        let (tx, pending) = spawn_ipc_tasks(stream, events);
 
         let mpv = Self {
             tx,
             pending,
             next_id: AtomicU64::new(1),
             pid,
-            socket: socket.clone(),
+            socket,
             _child: child,
         };
         mpv.command(json!(["observe_property", 1, "pause"])).await?;
@@ -330,12 +291,17 @@ impl Mpv {
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
         let msg = json!({ "command": args, "request_id": id });
-        self.tx
-            .send(msg.to_string())
-            .map_err(|_| anyhow!("mpv is not running"))?;
+        if self.tx.send(msg.to_string()).is_err() {
+            self.pending.lock().unwrap().remove(&id);
+            bail!("mpv is not running");
+        }
         match tokio::time::timeout(Duration::from_secs(2), rx).await {
             Ok(Ok(reply)) => reply,
-            _ => {
+            Ok(Err(_)) => {
+                self.pending.lock().unwrap().remove(&id);
+                Err(anyhow!("mpv closed the connection"))
+            }
+            Err(_) => {
                 self.pending.lock().unwrap().remove(&id);
                 Err(anyhow!("mpv did not reply"))
             }
@@ -441,4 +407,75 @@ impl Mpv {
             .map(str::to_string)
             .ok_or_else(|| anyhow!("no text"))
     }
+}
+
+async fn wait_for_socket(child: &mut Child, socket: &Path) -> Result<UnixStream> {
+    for _ in 0..100 {
+        if let Ok(s) = UnixStream::connect(socket).await {
+            return Ok(s);
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            bail!(
+                "The video player (mpv) quit right away ({status}). \
+                 Try reinstalling it: brew reinstall mpv"
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err(anyhow!("mpv did not open its control socket"))
+}
+
+fn spawn_ipc_tasks(
+    stream: UnixStream,
+    events: mpsc::UnboundedSender<MpvEvent>,
+) -> (mpsc::UnboundedSender<String>, Pending) {
+    let (read_half, mut write_half) = stream.into_split();
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    tokio::spawn(async move {
+        while let Some(line) = rx.recv().await {
+            if write_half.write_all(line.as_bytes()).await.is_err()
+                || write_half.write_all(b"\n").await.is_err()
+            {
+                break;
+            }
+        }
+    });
+
+    let pending: Pending = Arc::default();
+    let pending_r = pending.clone();
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(read_half).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let Ok(v) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if let Some(event) = v.get("event").and_then(Value::as_str) {
+                let ev = match event {
+                    "property-change" => match v["name"].as_str() {
+                        Some("pause") => v["data"].as_bool().map(MpvEvent::Pause),
+                        Some("fullscreen") => v["data"].as_bool().map(MpvEvent::Fullscreen),
+                        Some("sub-scale") => v["data"].as_f64().map(MpvEvent::SubScale),
+                        _ => None,
+                    },
+                    "playback-restart" => Some(MpvEvent::PlaybackRestart),
+                    _ => None,
+                };
+                if let Some(ev) = ev {
+                    let _ = events.send(ev);
+                }
+            } else if let Some(id) = v.get("request_id").and_then(Value::as_u64) {
+                let reply = if v["error"] == "success" {
+                    Ok(v.get("data").cloned().unwrap_or(Value::Null))
+                } else {
+                    Err(anyhow!("mpv: {}", v["error"]))
+                };
+                if let Some(waiter) = pending_r.lock().unwrap().remove(&id) {
+                    let _ = waiter.send(reply);
+                }
+            }
+        }
+        let _ = events.send(MpvEvent::Exited);
+    });
+
+    (tx, pending)
 }

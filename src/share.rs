@@ -65,15 +65,10 @@ pub fn install_with_brew() -> Result<()> {
     if !is_outdated() {
         return Ok(());
     }
-    let brew = crate::mpv::find_brew().ok_or_else(|| anyhow!("Homebrew is not installed"))?;
     // Let brew update its formulae, or it wouldn't know the new croc.
-    let out = std::process::Command::new(brew)
-        .args(["upgrade", "croc"])
-        .output()
-        .map_err(|e| anyhow!("couldn't run brew: {e}"))?;
+    let out = crate::mpv::run_brew(&["upgrade", "croc"], true)?;
     if is_outdated() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("croc is still old");
+        let last = crate::mpv::stderr_last_line(&out.stderr).unwrap_or_else(|| "croc is still old".into());
         bail!("brew upgrade croc failed: {last}");
     }
     Ok(())
