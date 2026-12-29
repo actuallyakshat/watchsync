@@ -9,6 +9,7 @@ import { Home } from "./components/Home";
 import { Room } from "./components/Room";
 import { Setup } from "./components/Setup";
 import { Settings } from "./components/Settings";
+import { PlayerIssueBanner } from "./components/PlayerIssueBanner";
 import { BackIcon, LeaveIcon } from "./components/Icons";
 import { saveComfort, savedComfort, saveName, savedName } from "./name";
 import { useUpdater } from "./update";
@@ -184,7 +185,19 @@ export function App() {
               Reconnecting to the room. Your movie keeps playing.
             </div>
           )}
-          {snap.error && <div className="banner" role="alert">{snap.error}</div>}
+          {snap.player_issue ? (
+            <PlayerIssueBanner
+              issue={snap.player_issue}
+              hasBrew={setup?.has_brew ?? false}
+              onRepaired={() => {
+                void playerSetup().then(setSetup);
+                void send({ type: "retry_file" });
+              }}
+              onCopy={(t) => writeText(t)}
+            />
+          ) : snap.error ? (
+            <div className="banner" role="alert">{snap.error}</div>
+          ) : null}
           {settingsOpen ? (
             <Settings
               name={snap.name}

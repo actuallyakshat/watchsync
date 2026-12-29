@@ -72,6 +72,19 @@ async fn install_player() -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Repair a broken Homebrew `mpv` install (blocking), emitting progress steps.
+#[tauri::command]
+async fn repair_player(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        mpv::repair_with_brew(|step| {
+            let _ = app.emit("repair-progress", step);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
 /// The call window: always there while in a room (it carries the call's
 /// audio even when collapsed), hidden otherwise.
 pub(crate) const CALL: &str = "call";
@@ -153,6 +166,7 @@ pub fn run() {
             send,
             player_setup,
             install_player,
+            repair_player,
             install_croc,
             show_call,
             hotkeys::set_call_shortcuts,
