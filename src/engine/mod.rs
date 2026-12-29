@@ -9,7 +9,7 @@ use types::{CHAT_KEEP, MAX_SENDS, clean_chat, clean_name, clean_sub_scale};
 pub use types::*;
 
 use crate::fingerprint::fingerprint;
-use crate::mpv::{Comfort, Mpv, MpvEvent, Track};
+use crate::mpv::{Comfort, Mpv, MpvEvent, MpvLaunchError, PlayerIssue, Track};
 use crate::net::{self, HostLink, Intent, Method, Msg, NetEvent, Offer, PeerInfo, Reaction};
 use crate::relay::Relay;
 use crate::share::{self, TransferEvent};
@@ -150,6 +150,7 @@ struct Engine {
     /// (player generation, comfort) last applied to mpv.
     applied_comfort: Option<(u64, Comfort)>,
     error: Option<String>,
+    player_issue: Option<PlayerIssue>,
 
     state: PlaybackState,
     clock: ClockSync,
@@ -247,6 +248,7 @@ pub async fn run_with(
         comfort: Comfort::default(),
         applied_comfort: None,
         error: None,
+        player_issue: None,
         state: PlaybackState::default(),
         clock: ClockSync::default(),
         room_peers: Vec::new(),
@@ -397,6 +399,13 @@ impl Engine {
                 }
             }
             UiCmd::OpenFile { path } => self.open_file(path).await,
+            UiCmd::RetryFile => {
+                if let Some(path) = self.file_path.clone() {
+                    self.open_file(path).await;
+                } else {
+                    self.player_issue = None;
+                }
+            }
             UiCmd::TogglePlay => {
                 if self.state.playing {
                     let position = self.current_position().await;
@@ -633,6 +642,7 @@ impl Engine {
         self.file_name = None;
         self.fingerprint = None;
         self.duration = 0.0;
+        self.player_issue = None;
         for t in &mut self.transfers {
             if t.job.take().is_some() {
                 t.view.state = TransferState::Cancelled;
@@ -743,6 +753,7 @@ impl Engine {
         }
         self.file_path = Some(path.clone());
         self.found = None;
+        self.player_issue = None;
 
         // Replace any previous player. Events are tagged with a generation so
         // the old player's "exited" event doesn't close the new one.
@@ -771,7 +782,14 @@ impl Engine {
                 self.apply_comfort().await;
                 self.apply_duck();
             }
-            Err(e) => self.error = Some(e.to_string()),
+            Err(e) => {
+                if let Some(launch_err) = e.downcast_ref::<MpvLaunchError>() {
+                    self.player_issue = Some(launch_err.issue.clone());
+                    self.error = None;
+                } else {
+                    self.error = Some(e.to_string());
+                }
+            }
         }
         if self.is_host() {
             self.refresh_peers();
@@ -1638,6 +1656,7 @@ impl Engine {
             last_action: self.state.label(),
             peers,
             error: self.error.clone(),
+            player_issue: self.player_issue.clone(),
             my_drift_ms: self.drift_ms,
             player_socket: self.mpv.as_ref().map(|m| m.socket().to_path_buf()),
             my_file: status(&self.fingerprint),

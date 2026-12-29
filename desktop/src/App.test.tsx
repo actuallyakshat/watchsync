@@ -7,7 +7,10 @@ import { EMPTY } from "./api";
 // --- Tauri, mocked ---------------------------------------------------------
 const sent: unknown[] = [];
 let shortcutError: string | null = null;
+let repairError: string | null = null;
+let repairDelay: Promise<void> | null = null;
 let emit: (s: Snapshot) => void = () => {};
+let emitRepairProgress: (step: string) => void = () => {};
 let setup: { installed: boolean; has_brew: boolean; croc: boolean; croc_outdated?: boolean } = { installed: true, has_brew: true, croc: true };
 let pendingUpdate: { version: string; downloadAndInstall: () => Promise<void> } | null = null;
 
@@ -16,12 +19,17 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "send") sent.push(args!.cmd);
     if (cmd === "player_setup") return setup;
     if (cmd === "set_call_shortcuts" && shortcutError) throw shortcutError;
+    if (cmd === "repair_player") {
+      if (repairDelay) await repairDelay;
+      if (repairError) throw repairError;
+    }
     return undefined;
   }),
 }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async (_: string, f: (e: { payload: Snapshot }) => void) => {
-    emit = (s) => f({ payload: s });
+  listen: vi.fn(async (event: string, f: (e: { payload: unknown }) => void) => {
+    if (event === "snapshot") emit = (s) => f({ payload: s });
+    if (event === "repair-progress") emitRepairProgress = (step) => f({ payload: step });
     return () => {};
   }),
 }));
@@ -86,6 +94,8 @@ const room: Snapshot = {
 
 beforeEach(() => {
   sent.length = 0;
+  repairError = null;
+  repairDelay = null;
   setup = { installed: true, has_brew: true, croc: true };
   pendingUpdate = null;
   checkFails = false;
@@ -593,4 +603,74 @@ test("settings: what hiding the call does is chosen one by one, all on at first"
   await userEvent.click(screen.getByRole("checkbox", { name: "Pause the movie for everyone" }));
   expect(JSON.parse(localStorage.getItem("watchsync.hide")!)).toEqual({ mic: true, cam: true, sound: true, share: true, pause: false });
   localStorage.removeItem("watchsync.hide");
+});
+
+const libraryIssue = {
+  kind: "library_mismatch" as const,
+  message: "The video player (mpv) couldn't start because one of its libraries is out of date or missing. Updating mpv and its libraries usually fixes this.",
+  detail: "dyld[1234]: Library not loaded: /opt/homebrew/opt/ffmpeg/lib/libavcodec.61.dylib",
+  can_repair: true,
+};
+
+test("mpv crash: shows real details and repairs after the user clicks Fix mpv", async () => {
+  let finishRepair!: () => void;
+  repairDelay = new Promise<void>((r) => (finishRepair = r));
+  render(<App />);
+  await act(async () => emit({ ...room, player_open: false, player_issue: libraryIssue }));
+
+  expect(screen.getByRole("alert")).toHaveTextContent("one of its libraries is out of date or missing");
+  expect(screen.getByRole("button", { name: "Fix mpv" })).toBeInTheDocument();
+
+  // Technical details are available and copyable.
+  await userEvent.click(screen.getByText("Technical details"));
+  expect(screen.getByText(/Library not loaded/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Copy details" }));
+  expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("Library not loaded"));
+
+  // Repair waits for the user's click, streams progress, then retries the movie.
+  const { invoke } = await import("@tauri-apps/api/core");
+  await userEvent.click(screen.getByRole("button", { name: "Fix mpv" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("repair_player"));
+  await act(async () => emitRepairProgress("Updating mpv and its libraries…"));
+  expect(screen.getByText("Updating mpv and its libraries…")).toBeInTheDocument();
+
+  await act(async () => finishRepair());
+  await waitFor(() => expect(sent).toContainEqual({ type: "retry_file" }));
+});
+
+test("mpv crash: shows the error and lets the user retry if repair fails", async () => {
+  repairError = "Homebrew is busy right now (another update may be running).";
+  render(<App />);
+  await act(async () => emit({ ...room, player_open: false, player_issue: libraryIssue }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Fix mpv" }));
+  expect(await screen.findByText(/Homebrew is busy right now/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  expect(sent).not.toContainEqual({ type: "retry_file" });
+});
+
+test("mpv crash: hides Fix mpv without Homebrew or when macOS is too old", async () => {
+  setup = { installed: true, has_brew: false, croc: true };
+  const { unmount } = render(<App />);
+  await act(async () => emit({ ...room, player_open: false, player_issue: libraryIssue }));
+  expect(screen.queryByRole("button", { name: "Fix mpv" })).not.toBeInTheDocument();
+  expect(screen.getByText(/Homebrew isn't installed/)).toBeInTheDocument();
+  unmount();
+
+  setup = { installed: true, has_brew: true, croc: true };
+  render(<App />);
+  await act(async () =>
+    emit({
+      ...room,
+      player_open: false,
+      player_issue: {
+        kind: "os_too_old",
+        message: "This version of the video player (mpv) needs a newer version of macOS than this Mac is running.",
+        detail: "built for macOS 15.0 which is newer than running OS",
+        can_repair: false,
+      },
+    }),
+  );
+  expect(screen.queryByRole("button", { name: "Fix mpv" })).not.toBeInTheDocument();
+  expect(screen.getByText(/needs a newer version of macOS/)).toBeInTheDocument();
 });

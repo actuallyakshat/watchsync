@@ -390,6 +390,59 @@ ul {
   color: var(--ink-2);
 }
 
+.issue-banner {
+  padding: 12px 14px;
+}
+
+.issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.issue-note {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.issue-actions .issue-note {
+  margin-top: 0;
+}
+
+.issue-repair-error {
+  margin-top: 8px;
+  white-space: pre-wrap;
+}
+
+.issue-details {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.issue-details summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.issue-detail {
+  margin: 8px 0 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+}
+
 /* the movie */
 
 .movie-title {

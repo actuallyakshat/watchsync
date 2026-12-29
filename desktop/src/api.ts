@@ -20,6 +20,14 @@ export type Crop =
 
 export type Reaction = "laugh" | "wow" | "love" | "fire" | "clap" | "sad";
 export type TrackKind = "audio" | "subtitle";
+export type PlayerIssueKind = "library_mismatch" | "os_too_old" | "crash" | "early_exit";
+
+export interface PlayerIssue {
+  kind: PlayerIssueKind;
+  message: string;
+  detail: string | null;
+  can_repair: boolean;
+}
 
 export interface ChatLine {
   from: string;
@@ -107,6 +115,8 @@ export interface Snapshot {
   last_action: string | null;
   peers: Person[];
   error: string | null;
+  /** Structured report when mpv failed to start (offers in-app repair). */
+  player_issue?: PlayerIssue | null;
   my_drift_ms: number | null;
   my_file: FileStatus;
   crop: Crop;
@@ -147,6 +157,7 @@ export type Command =
   | { type: "host" }
   | { type: "join"; code: string }
   | { type: "open_file"; path: string }
+  | { type: "retry_file" }
   | { type: "toggle_play" }
   | { type: "pause" }
   | { type: "seek_by"; seconds: number }
@@ -181,6 +192,9 @@ export interface PlayerSetup {
 export const send = (cmd: Command) => invoke<void>("send", { cmd });
 export const playerSetup = () => invoke<PlayerSetup>("player_setup");
 export const installPlayer = () => invoke<void>("install_player");
+export const repairPlayer = () => invoke<void>("repair_player");
+export const onRepairProgress = (f: (step: string) => void): Promise<UnlistenFn> =>
+  listen<string>("repair-progress", (e) => f(e.payload));
 export const installCroc = () => invoke<void>("install_croc");
 export const showCall = () => invoke<void>("show_call");
 /** True if sound is coming out of speakers (null: can't tell). */
@@ -218,6 +232,7 @@ export const EMPTY: Snapshot = {
   last_action: null,
   peers: [],
   error: null,
+  player_issue: null,
   my_drift_ms: null,
   my_file: "no_file",
   crop: "original",

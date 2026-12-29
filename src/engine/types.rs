@@ -1,7 +1,7 @@
 //! Public command, snapshot, and state types for the sync engine, plus input
 //! sanitization helpers.
 
-use crate::mpv::{Comfort, Track, TrackKind};
+use crate::mpv::{Comfort, PlayerIssue, Track, TrackKind};
 use crate::net::{Method, Offer, Reaction};
 use crate::relay::TurnInfo;
 use crate::share::{self, Progress};
@@ -16,6 +16,8 @@ pub enum UiCmd {
     Host,
     Join { code: String },
     OpenFile { path: PathBuf },
+    /// Try opening the current movie file again (e.g. after repairing mpv).
+    RetryFile,
     TogglePlay,
     /// Pause the movie for everyone; nothing if it's paused already.
     Pause,
@@ -237,6 +239,8 @@ pub struct Snapshot {
     pub last_action: Option<String>,
     pub peers: Vec<PeerRow>,
     pub error: Option<String>,
+    /// Structured error when mpv failed to start (offers in-app repair).
+    pub player_issue: Option<PlayerIssue>,
     /// This player's measured offset from where the room is (ms).
     pub my_drift_ms: Option<f64>,
     /// mpv's control socket (for tests).
