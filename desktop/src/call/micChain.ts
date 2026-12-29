@@ -4,6 +4,9 @@
 // available, or the audio engine stops mid-call (macOS stops it on an output
 // change, like plugging in headphones), the mic is sent as it is rather
 // than not at all.
+import { acquireAudioContext, FALLBACK_MS, type SharedAudio } from "./audioContext";
+
+export { FALLBACK_MS };
 
 export interface MicSettings {
   /** Keep typing, clicks and background noise out. */
@@ -19,9 +22,19 @@ export interface MicSettings {
 
 export const DEFAULT_MIC: MicSettings = { suppress: true, auto: true, thresholdDb: -50, volume: 1, autoGain: true };
 
+/** Whether to cancel echo, from what `outputIsSpeakers` says: only when
+ * sound may be coming out of speakers (or we can't tell). On macOS, echo
+ * cancellation runs the mic through Apple's voice processing, which turns
+ * down and dulls every other app's sound (Spotify, the movie) for as long as
+ * the mic is on. With headphones there's no echo to cancel, so we don't pay
+ * that price, as Discord doesn't. */
+export function wantsEchoCancellation(speakers: boolean | null | undefined): boolean {
+  return speakers !== false;
+}
+
 /** The system's own processing for the mic, from our settings. */
-export function micConstraints(s: MicSettings): MediaTrackConstraints {
-  return { echoCancellation: true, noiseSuppression: s.suppress, autoGainControl: s.autoGain };
+export function micConstraints(s: MicSettings, echoCancellation: boolean): MediaTrackConstraints {
+  return { echoCancellation, noiseSuppression: s.suppress, autoGainControl: s.autoGain };
 }
 
 export interface MicChain {
@@ -41,25 +54,15 @@ export interface MicChain {
   close(): void;
 }
 
-const START_TIMEOUT_MS = 800;
-/** A stopped audio engine gets this long to restart before falling back. */
-export const FALLBACK_MS = 500;
 /** Meter readings older than this mean the gate has stopped reporting. */
 const STALE_MS = 300;
 
 export async function processMic(raw: MediaStreamTrack, settings: MicSettings): Promise<MicChain | null> {
-  if (typeof AudioContext === "undefined" || typeof AudioWorkletNode === "undefined") return null;
-  let ctx: AudioContext | null = null;
+  let audio: SharedAudio | null = null;
   try {
-    // Pinned to 48 kHz: by default it follows the output device, and a
-    // Bluetooth headset in call mode runs at 16–24 kHz, which would cut the
-    // mic down to phone quality before it's ever sent.
-    ctx = new AudioContext({ latencyHint: "interactive", sampleRate: 48000 });
-    await ctx.audioWorklet.addModule(new URL("./voiceGate.worklet.js", import.meta.url));
-    // A page that's capturing may start audio by itself; if WebKit holds it
-    // back anyway, send the plain mic rather than silence.
-    await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, START_TIMEOUT_MS))]);
-    if (ctx.state !== "running") throw new Error("audio didn't start");
+    audio = await acquireAudioContext(new URL("./voiceGate.worklet.js", import.meta.url));
+    if (!audio) return null;
+    const { ctx } = audio;
 
     const source = ctx.createMediaStreamSource(new MediaStream([raw]));
     const lowCut = ctx.createBiquadFilter();
@@ -85,51 +88,33 @@ export async function processMic(raw: MediaStreamTrack, settings: MicSettings): 
     const fresh = () => performance.now() - reportAt < STALE_MS;
     const apply = (s: MicSettings) => {
       gate.port.postMessage({ suppress: s.suppress, auto: s.auto, thresholdDb: s.thresholdDb });
-      volume.gain.setTargetAtTime(Math.min(2, Math.max(0, s.volume)), ctx!.currentTime, 0.02);
+      volume.gain.setTargetAtTime(Math.min(2, Math.max(0, s.volume)), ctx.currentTime, 0.02);
     };
     apply(settings);
 
     const track = out.stream.getAudioTracks()[0];
-    const context = ctx;
-    let listener: (running: boolean) => void = () => {};
-    let wasRunning = true;
-    let fallback: ReturnType<typeof setTimeout> | undefined;
-    let closed = false;
-    const report_ = (running: boolean) => {
-      if (running !== wasRunning && !closed) {
-        wasRunning = running;
-        listener(running);
-      }
-    };
-    context.onstatechange = () => {
-      clearTimeout(fallback);
-      if (context.state === "running") return report_(true);
-      if (context.state === "closed") return;
-      // "suspended" or WebKit's "interrupted": try to start again, and send
-      // the plain mic meanwhile if that doesn't work quickly.
-      void context.resume().catch(() => {});
-      fallback = setTimeout(() => report_((context.state as string) === "running"), FALLBACK_MS);
-    };
+    const shared = audio;
     return {
       track,
       set: apply,
       level: () => (fresh() ? report.level : 0),
       open: () => fresh() && report.open,
       thresholdDb: () => report.thresholdDb,
-      running: () => wasRunning,
-      onRunning: (f) => (listener = f),
+      running: () => shared.running(),
+      onRunning: (f) => shared.onRunning(f),
       close: () => {
-        closed = true;
-        clearTimeout(fallback);
-        context.onstatechange = null;
+        gate.port.onmessage = null;
         track.stop();
-        source.disconnect();
-        void context.close().catch(() => {});
+        source.disconnect?.();
+        lowCut.disconnect?.();
+        gate.disconnect?.();
+        volume.disconnect?.();
+        shared.release();
       },
     };
   } catch (e) {
     console.warn("sending the mic without processing:", e);
-    void ctx?.close().catch(() => {});
+    audio?.release();
     return null;
   }
 }

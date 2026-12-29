@@ -59,6 +59,9 @@ export interface Remote {
   state: RTCPeerConnectionState;
   /** Bumped whenever `stream`'s tracks change, so views can reattach. */
   version: number;
+  /** Bumped whenever `screen`'s tracks change (kept apart from `version` so
+   * screen-share tracks don't disturb voice playback). */
+  screenVersion: number;
   /** The receiver of their audio, for speaking levels. */
   audio: RTCRtpReceiver | null;
 }
@@ -312,6 +315,7 @@ class Link {
   private stream = new MediaStream();
   private screen = new MediaStream();
   private version = 0;
+  private screenVersion = 0;
   private tx: Record<Kind, RTCRtpTransceiver | null> = { audio: null, video: null, screen: null, screenAudio: null };
   /** The other side's first description has been applied (the answering
    * side has adopted the offer's transceivers). */
@@ -346,10 +350,22 @@ class Link {
       // screen share (both sides see transceivers in the same, m-line order).
       const same = this.pc.getTransceivers().filter((t) => t.receiver.track.kind === track.kind);
       const into = transceiver && same.indexOf(transceiver) > 0 ? this.screen : this.stream;
-      for (const t of into.getTracks()) if (t.kind === track.kind && t !== track) into.removeTrack(t);
-      if (!into.getTracks().includes(track)) into.addTrack(track);
-      this.version++;
-      this.onChange();
+      let changed = false;
+      for (const t of into.getTracks()) {
+        if (t.kind === track.kind && t !== track) {
+          into.removeTrack(t);
+          changed = true;
+        }
+      }
+      if (!into.getTracks().includes(track)) {
+        into.addTrack(track);
+        changed = true;
+      }
+      if (changed) {
+        if (into === this.screen) this.screenVersion++;
+        else this.version++;
+        this.onChange();
+      }
     };
     this.pc.onconnectionstatechange = () => {
       // A network change (Wi-Fi to Ethernet, a VPN) can break the path:
@@ -463,17 +479,23 @@ class Link {
       screen: this.screen,
       state: this.pc.connectionState,
       version: this.version,
+      screenVersion: this.screenVersion,
       audio: this.tx.audio?.receiver ?? null,
     };
   }
 
   async send(kind: Kind, track: MediaStreamTrack | null) {
     if (this.closed) return;
-    if (SHARE.includes(kind)) this.shareDirection(kind, track !== null);
+    const isShare = SHARE.includes(kind);
+    if (isShare && track !== null && !this.tx[kind]) this.shareDirection(kind, true);
     const t = this.tx[kind];
     if (!t) return; // adopted later, with the current track
     try {
+      // Attach or clear the track before changing transceiver direction, so
+      // negotiationneeded fires with the new track already in place.
       await t.sender.replaceTrack(track);
+      if (this.closed || this.local(kind) !== track) return;
+      if (isShare) this.shareDirection(kind, track !== null);
       if (kind === "video" && track) this.encode();
       if (kind === "screen" && track) this.encodeScreen();
     } catch (e) {

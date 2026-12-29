@@ -163,7 +163,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Bridge { cmd: cmd_tx })
         .manage(hotkeys::Hotkeys::default())
-        .invoke_handler(tauri::generate_handler![send, player_setup, install_player, install_croc, show_call, hotkeys::set_call_shortcuts, output::output_is_speakers, screen::choose_share, share_sound::share_sound_available, share_sound::start_share_sound, share_sound::stop_share_sound])
+        .invoke_handler(tauri::generate_handler![send, player_setup, install_player, install_croc, show_call, hotkeys::set_call_shortcuts, output::output_is_speakers, output::built_in_mic_for_bluetooth, screen::choose_share, share_sound::share_sound_available, share_sound::start_share_sound, share_sound::stop_share_sound])
         .setup(move |app| {
             // Push every engine snapshot to the window.
             let handle = app.handle().clone();
