@@ -13,9 +13,11 @@ The movie is a real clip, so its own cuts carry most of the motion.
 
 ## Checked
 
-Filmed at 1280 and 390 wide with stageshow's `film.mjs --gate`; whole page at 320 to 1440 wide, light, dark and reduced motion, in Chrome. On the built files: both screens match pixel for pixel while playing, the space bars work by click and keyboard, both copy buttons copy, replay works, `/join/` still opens the app link.
+Filmed at 1280 and 390 wide with stageshow's `film.mjs --gate`; whole page at 320 to 1440 wide, light, dark and reduced motion, in Chrome. The hero also runs in Playwright's WebKit at Mac and phone sizes. On the built files: both screens match pixel for pixel while playing, the space bars work by click and keyboard, both copy buttons copy, replay works, `/join/` still opens the app link.
 
-## Gate lines left in, on purpose
+## Gate result
+
+`Sync` passes at both widths. `Call` and `Send` **fail** the gate, at both widths, on these lines only. They were left as they are:
 
 - `Call`, *uneven gutters*: the call window floats in the corner of a fullscreen movie, as in the app.
 - `Send`, *mixed icons*: the filled glyph is WatchSync's logo, above the app's outline icons.
@@ -23,4 +25,4 @@ Filmed at 1280 and 390 wide with stageshow's `film.mjs --gate`; whole page at 32
 
 ## Not checked
 
-Safari and Firefox, a real phone, and autoplay under Low Power Mode (the stills are drawn if the clip is refused).
+Safari itself, Firefox, a real phone, and autoplay under Low Power Mode (the stills are drawn if the clip is refused).

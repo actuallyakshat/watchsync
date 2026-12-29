@@ -44,8 +44,8 @@
   }
 
   .call[data-open] {
-    width: 448px;
-    height: 280px;
+    width: 416px;
+    height: 260px;
     border-radius: 12px;
     background: #0c0c0e;
   }
@@ -150,8 +150,8 @@
     position: absolute;
     top: 0;
     right: 0;
-    width: 446px;
-    height: 278px;
+    width: 414px;
+    height: 258px;
     opacity: 0;
     transition: opacity 0.26s ease 0.06s;
   }

@@ -10,6 +10,8 @@ export class Film {
   private frame = 0;
   private playing = false;
   private visible = false;
+  /** Showing the still: the first play carries on from its frame. */
+  private fromStill = false;
 
   constructor(src: string, poster: string, private posterAt: number) {
     const v = document.createElement("video");
@@ -48,6 +50,11 @@ export class Film {
     this.sync();
   }
 
+  /** The still is what people are looking at, so play on from there. */
+  startAtStill() {
+    this.fromStill = this.video.readyState < 2;
+  }
+
   setPlaying(playing: boolean) {
     this.playing = playing;
     this.sync();
@@ -55,6 +62,8 @@ export class Film {
 
   private sync() {
     if (this.playing && this.visible) {
+      if (this.fromStill) this.video.currentTime = this.posterAt;
+      this.fromStill = false;
       this.video.play().then(this.tick, () => {});
     } else {
       this.video.pause();

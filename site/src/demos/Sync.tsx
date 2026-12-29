@@ -74,6 +74,7 @@ export default function Sync() {
   );
 
   const press = (who: Who) => {
+    if (reduced && !mine) film.startAtStill();
     const playing = !shown.current.playing;
     setMine({ playing, key: null, by: who, action: playing ? "pressed play" : `paused at ${clock(film.time)}` });
   };
