@@ -1,6 +1,7 @@
 // Audio/video helpers for the call window: device capture, error copy,
 // local mic metering, remote audio playback, and connection path labels.
 import { useEffect, useRef } from "react";
+import { CALL_SAMPLE_RATE } from "./audioContext";
 import type { Kind, Path } from "./mesh";
 import { micConstraints, type MicSettings } from "./micChain";
 
@@ -59,7 +60,8 @@ export const SILENT: Meter = { level: () => 0, close: () => {} };
 /** A live level meter on our own mic (0–1, like WebRTC's audioLevel). */
 export function meter(track: MediaStreamTrack): Meter {
   try {
-    const ctx = new AudioContext();
+    // Same rate as the shared one (see audioContext.ts).
+    const ctx = new AudioContext({ sampleRate: CALL_SAMPLE_RATE });
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
     ctx.createMediaStreamSource(new MediaStream([track])).connect(analyser);

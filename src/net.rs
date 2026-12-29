@@ -542,6 +542,12 @@ pub async fn bind() -> Result<Endpoint> {
 /// The `FileCode` that means "connect to me directly".
 pub const DIRECT_CODE: &str = "direct";
 
+/// Call packets waiting to go out when the call runs through iroh. Beyond
+/// this the oldest are dropped. The default, 1 MB, is two seconds of delay on
+/// a 0.5 MB/s relay, and late sound is worse than a little lost: WebRTC hides
+/// a gap, and sends less when it sees one.
+const CALL_QUEUE: usize = 128 * 1024;
+
 /// QUIC settings for every connection. BBR rather than the default Cubic:
 /// Cubic fills a router's queue until packets drop, and home routers often
 /// queue so much ("bufferbloat") that a busy upload adds 0.5–1 s of delay.
@@ -554,6 +560,7 @@ pub const DIRECT_CODE: &str = "direct";
 pub fn transport_config() -> iroh::endpoint::QuicTransportConfig {
     iroh::endpoint::QuicTransportConfig::builder()
         .congestion_controller_factory(Arc::new(noq_proto::congestion::Bbr3Config::default()))
+        .datagram_send_buffer_size(CALL_QUEUE)
         .build()
 }
 

@@ -19,6 +19,12 @@ pub fn built_in_mic_for_bluetooth() -> Option<String> {
     imp::built_in_mic_for_bluetooth()
 }
 
+/// The names of Bluetooth mics, to say what using one does to the sound.
+#[tauri::command]
+pub fn bluetooth_mics() -> Vec<String> {
+    imp::bluetooth_mics()
+}
+
 /// A Bluetooth transport (Classic or LE).
 pub fn is_bluetooth(transport: u32) -> bool {
     transport == fourcc(b"blue") || transport == fourcc(b"blea")
@@ -154,6 +160,18 @@ mod imp {
         ok.then(|| String::from_utf8_lossy(&buf[..end]).into_owned())
     }
 
+    fn has_input(device: u32) -> bool {
+        size_of(device, b"stm#", b"inpt").is_some_and(|s| s > 0)
+    }
+
+    pub fn bluetooth_mics() -> Vec<String> {
+        devices()
+            .into_iter()
+            .filter(|d| has_input(*d) && get_u32(*d, b"tran", b"glob").is_some_and(super::is_bluetooth))
+            .filter_map(name)
+            .collect()
+    }
+
     pub fn built_in_mic_for_bluetooth() -> Option<String> {
         let default = |selector| get_u32(SYSTEM_OBJECT, selector, b"glob").filter(|d| *d != 0);
         let transport = |device| get_u32(device, b"tran", b"glob").unwrap_or(0);
@@ -164,7 +182,7 @@ mod imp {
         }
         let built_in = devices()
             .into_iter()
-            .find(|d| transport(*d) == fourcc(b"bltn") && size_of(*d, b"stm#", b"inpt").is_some_and(|s| s > 0))?;
+            .find(|d| transport(*d) == fourcc(b"bltn") && has_input(*d))?;
         name(built_in)
     }
 
@@ -183,6 +201,9 @@ mod imp {
     }
     pub fn built_in_mic_for_bluetooth() -> Option<String> {
         None
+    }
+    pub fn bluetooth_mics() -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -216,5 +237,7 @@ mod tests {
         println!("speakers: {:?}", output_is_speakers());
         #[cfg(target_os = "macos")]
         println!("built-in mic for bluetooth: {:?}", built_in_mic_for_bluetooth());
+        #[cfg(target_os = "macos")]
+        println!("bluetooth mics: {:?}", bluetooth_mics());
     }
 }

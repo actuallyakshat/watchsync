@@ -1,16 +1,20 @@
 // What happens to your mic before friends hear it: a high-pass filter
-// (desk thumps, rumble), the voice gate (typing, clicks, room noise; see
+// (desk thumps, rumble), noise removal (noise under your voice; see
+// denoise.worklet.js), the voice gate (typing, clicks, room noise; see
 // voiceGate.worklet.js), then your input volume. If any of it isn't
 // available, or the audio engine stops mid-call (macOS stops it on an output
 // change, like plugging in headphones), the mic is sent as it is rather
 // than not at all.
 import { acquireAudioContext, FALLBACK_MS, type SharedAudio } from "./audioContext";
+import { startDenoiser, type Denoiser } from "./denoise";
 
 export { FALLBACK_MS };
 
 export interface MicSettings {
   /** Keep typing, clicks and background noise out. */
   suppress: boolean;
+  /** ...and take it out from under your voice too (RNNoise). */
+  denoise: boolean;
   /** Sensitivity follows the room (else `thresholdDb`). */
   auto: boolean;
   thresholdDb: number;
@@ -20,7 +24,7 @@ export interface MicSettings {
   autoGain: boolean;
 }
 
-export const DEFAULT_MIC: MicSettings = { suppress: true, auto: true, thresholdDb: -50, volume: 1, autoGain: true };
+export const DEFAULT_MIC: MicSettings = { suppress: true, denoise: true, auto: true, thresholdDb: -50, volume: 1, autoGain: true };
 
 /** Whether to cancel echo, from what `outputIsSpeakers` says: only when
  * sound may be coming out of speakers (or we can't tell). On macOS, echo
@@ -59,10 +63,12 @@ const STALE_MS = 300;
 
 export async function processMic(raw: MediaStreamTrack, settings: MicSettings): Promise<MicChain | null> {
   let audio: SharedAudio | null = null;
+  let denoiser: Denoiser | null = null;
   try {
     audio = await acquireAudioContext(new URL("./voiceGate.worklet.js", import.meta.url));
     if (!audio) return null;
     const { ctx } = audio;
+    denoiser = await startDenoiser();
 
     const source = ctx.createMediaStreamSource(new MediaStream([raw]));
     const lowCut = ctx.createBiquadFilter();
@@ -77,7 +83,8 @@ export async function processMic(raw: MediaStreamTrack, settings: MicSettings): 
     });
     const volume = ctx.createGain();
     const out = ctx.createMediaStreamDestination();
-    source.connect(lowCut).connect(gate).connect(volume).connect(out);
+    source.connect(lowCut);
+    (denoiser ? lowCut.connect(denoiser.node) : lowCut).connect(gate).connect(volume).connect(out);
 
     let report = { level: 0, open: false, thresholdDb: -60 };
     let reportAt = 0;
@@ -87,6 +94,7 @@ export async function processMic(raw: MediaStreamTrack, settings: MicSettings): 
     };
     const fresh = () => performance.now() - reportAt < STALE_MS;
     const apply = (s: MicSettings) => {
+      denoiser?.set(s.suppress && s.denoise);
       gate.port.postMessage({ suppress: s.suppress, auto: s.auto, thresholdDb: s.thresholdDb });
       volume.gain.setTargetAtTime(Math.min(2, Math.max(0, s.volume)), ctx.currentTime, 0.02);
     };
@@ -107,6 +115,7 @@ export async function processMic(raw: MediaStreamTrack, settings: MicSettings): 
         track.stop();
         source.disconnect?.();
         lowCut.disconnect?.();
+        denoiser?.close();
         gate.disconnect?.();
         volume.disconnect?.();
         shared.release();
@@ -114,6 +123,7 @@ export async function processMic(raw: MediaStreamTrack, settings: MicSettings): 
     };
   } catch (e) {
     console.warn("sending the mic without processing:", e);
+    denoiser?.close();
     audio?.release();
     return null;
   }

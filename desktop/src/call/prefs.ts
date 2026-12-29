@@ -92,6 +92,7 @@ function micSettings(m: unknown): MicSettings {
     typeof v === "number" && Number.isFinite(v) ? clamp(v, lo, hi) : fallback;
   return {
     suppress: bool(o.suppress, DEFAULT_MIC.suppress),
+    denoise: bool(o.denoise, DEFAULT_MIC.denoise),
     auto: bool(o.auto, DEFAULT_MIC.auto),
     thresholdDb: num(o.thresholdDb, DEFAULT_MIC.thresholdDb, -80, -10),
     volume: num(o.volume, DEFAULT_MIC.volume, 0, 2),

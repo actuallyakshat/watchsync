@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use serde_json::json;
@@ -226,4 +227,30 @@ async fn comfort_filters_keep_sound_in_sync_even_after_seeks() {
     mpv.set_comfort(Comfort::default()).await.unwrap();
     let af = ipc(mpv.socket(), json!(["get_property", "af"]));
     assert_eq!(af.as_array().map(|a| a.len()), Some(0), "filters removed: {af}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_movie_fades_down_and_back_without_touching_its_volume() {
+    headless();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mpv = Arc::new(Mpv::launch(&rich_clip(), 0.0, tx).await.unwrap());
+    loaded_pos(&mpv).await;
+    let get = |prop: &str| ipc(mpv.socket(), json!(["get_property", prop])).as_f64().unwrap();
+    ipc(mpv.socket(), json!(["set_property", "volume", 70]));
+
+    mpv.fade_gain(-9.0);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mid = get("volume-gain");
+    assert!(mid < 0.0 && mid > -9.0, "fades rather than jumps: {mid}");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(get("volume-gain"), -9.0);
+
+    // Back up, interrupted, and up again: ends where it was last sent.
+    mpv.fade_gain(0.0);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    mpv.fade_gain(-9.0);
+    mpv.fade_gain(0.0);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(get("volume-gain"), 0.0);
+    assert_eq!(get("volume"), 70.0, "the person's own volume is untouched");
 }

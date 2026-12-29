@@ -358,6 +358,7 @@ test("the mic is cleaned up out of the box, and can be tuned", async () => {
   fireEvent.change(screen.getByRole("slider", { name: "Mic sensitivity" }), { target: { value: "-30" } });
   expect(JSON.parse(localStorage.getItem(CALL_KEY)!).micInput).toEqual({
     suppress: true,
+    denoise: true,
     auto: false,
     thresholdDb: -65,
     volume: 1.5,

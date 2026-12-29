@@ -50,6 +50,8 @@ pub enum UiCmd {
     Signal { to: String, data: serde_json::Value },
     /// Show a short message on the movie ("Mic muted").
     Notify { text: String },
+    /// Turn the movie down on this Mac while a friend talks, or back up.
+    Duck { on: bool },
     /// Enter or leave fullscreen in the movie window.
     ToggleFullscreen,
     Leave,

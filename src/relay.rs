@@ -561,7 +561,10 @@ async fn read_link(inner: Arc<Inner>, conn: Connection) {
             return;
         }
         st.open.insert(conn_id, conn.clone());
-        st.links.entry(id).or_insert_with(|| conn.clone());
+        // The newest wins: after a network change the old one can look alive
+        // for a while, and packets sent into it are lost. (If both sides
+        // dialled at once each may use a different one; both are read.)
+        st.links.insert(id, conn.clone());
     }
     let mut parts = Reassembler::default();
     while let Ok(d) = conn.read_datagram().await {
