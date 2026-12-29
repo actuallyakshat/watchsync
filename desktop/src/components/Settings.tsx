@@ -221,9 +221,9 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
     }
   };
 
-  const record = (which: keyof Shortcuts) => (e: React.KeyboardEvent) => {
-    if (recording !== which) return;
+  const record = (which: keyof Shortcuts, e: KeyboardEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     if (e.key === "Escape") return setRecording(null);
     if (which === "hide" && !e.repeat) {
       shifts.current = e.key === "Shift" ? shifts.current + 1 : 0;
@@ -233,20 +233,38 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
         return void change({ ...shortcuts, hide: choice });
       }
     }
-    const shortcut = fromEvent(e.nativeEvent);
+    const shortcut = fromEvent(e);
     if (!shortcut) return; // still holding modifiers
     setRecording(null);
     void change({ ...shortcuts, [which]: shortcut });
   };
+  const recordRef = useRef(record);
+  recordRef.current = record;
+
+  // Listen on window in capture phase: macOS WKWebView doesn't focus buttons on
+  // click, and capture stops Shift+Space / Shift+Arrow from reaching the player.
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: KeyboardEvent) => recordRef.current(recording, e);
+    const onBlur = () => setRecording(null);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [recording]);
 
   const field = (which: keyof Shortcuts, what: string) => (
     <button
+      type="button"
       className={`shortcut ${recording === which ? "recording" : ""}`}
-      onClick={() => {
+      onClick={(e) => {
         shifts.current = 0;
-        setRecording(recording === which ? null : which);
+        const next = recording === which ? null : which;
+        setRecording(next);
+        if (next) e.currentTarget.focus();
       }}
-      onKeyDown={record(which)}
       onBlur={() => setRecording(null)}
       aria-label={`${what} shortcut`}
     >
