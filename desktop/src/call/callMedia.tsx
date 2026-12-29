@@ -91,8 +91,8 @@ export function deviceError(kind: Kind, e: unknown): string {
 }
 
 /** Camera or mic, the chosen one if it's still there, else the default. */
-export async function capture(kind: Kind, deviceId: string, mic: MicSettings): Promise<MediaStream> {
-  const base = kind === "audio" ? micConstraints(mic) : VIDEO;
+export async function capture(kind: Kind, deviceId: string, mic: MicSettings, echo: boolean): Promise<MediaStream> {
+  const base = kind === "audio" ? micConstraints(mic, echo) : VIDEO;
   const request = (c: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia(kind === "audio" ? { audio: c } : { video: c });
   if (!deviceId) return request(base);
   try {

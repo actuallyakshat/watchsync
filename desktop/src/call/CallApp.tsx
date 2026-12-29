@@ -32,7 +32,7 @@ import { initial, Tile, type Person } from "./tiles";
 import { TooltipLayer, useTooltip } from "./tooltips";
 import { ICE_SERVERS, Mesh, type Kind, type Path, type Remote, type SignalData, type Size } from "./mesh";
 import { loadPrefs, savePrefs, type CallPrefs } from "./prefs";
-import { micConstraints, processMic, type MicChain, type MicSettings } from "./micChain";
+import { micConstraints, processMic, wantsEchoCancellation, type MicChain, type MicSettings } from "./micChain";
 import { isTalking, pickSpeaker, track, type Talk } from "./speaker";
 import { PILL_HEIGHT, pillWidth } from "./sizes";
 import { onResized, rememberPosition, restorePosition, setWindowSize, startResize } from "./win";
@@ -96,6 +96,10 @@ export function CallApp() {
   const micChain = useRef<MicChain | null>(null);
   /** Incremented per device change so an older in-flight capture is discarded. */
   const deviceGen = useRef<Record<Kind, number>>({ audio: 0, video: 0, screen: 0, screenAudio: 0 });
+  /** The mic on now was opened with echo cancellation (see wantsEchoCancellation). */
+  const micEcho = useRef(true);
+  /** The mic is being reopened for a speakers/headphones change. */
+  const reopeningMic = useRef(false);
   const talkRef = useRef(new Map<string, Talk>());
   const inRoom = snap.phase === "room" && snap.my_id !== "";
   const inRoomRef = useRef(inRoom);
@@ -157,7 +161,8 @@ export function CallApp() {
       if (on && !old) {
         try {
           const p = prefsRef.current;
-          const stream = await capture(kind, kind === "audio" ? p.micId : p.camId, p.micInput);
+          const echo = kind === "audio" && wantsEchoCancellation(await outputIsSpeakers().catch(() => null));
+          const stream = await capture(kind, kind === "audio" ? p.micId : p.camId, p.micInput, echo);
           const captured = (kind === "audio" ? stream.getAudioTracks() : stream.getVideoTracks())[0] ?? null;
           const chain = kind === "audio" && captured ? await processMic(captured, p.micInput) : null;
           track = chain?.track ?? captured;
@@ -172,6 +177,7 @@ export function CallApp() {
             if (kind === "audio") {
               rawMic.current = captured;
               micChain.current = chain;
+              micEcho.current = echo;
               // If processing stops mid-call, send the plain mic until it's back.
               chain?.onRunning((running) => {
                 if (micChain.current !== chain || !rawMic.current) return;
@@ -223,7 +229,7 @@ export function CallApp() {
     (micInput: MicSettings) => {
       setPrefs({ micInput });
       micChain.current?.set(micInput);
-      void rawMic.current?.applyConstraints?.(micConstraints(micInput)).catch(() => {});
+      void rawMic.current?.applyConstraints?.(micConstraints(micInput, micEcho.current)).catch(() => {});
     },
     [setPrefs],
   );
@@ -356,13 +362,26 @@ export function CallApp() {
     [mic, cam, setDevice, snap.player_open],
   );
 
-  // On speakers with the mic on, friends hear the movie twice: say so.
+  // On speakers with the mic on, friends hear the movie twice: say so. And
+  // when sound moves between speakers and headphones, reopen the mic with
+  // echo cancellation on or off to match (it can't change on an open mic).
   useEffect(() => {
     if (!inRoom || !mic) return setOnSpeakers(false);
     let live = true;
     const poll = () =>
       void outputIsSpeakers()
-        .then((s) => live && setOnSpeakers(s === true))
+        .then(async (s) => {
+          if (!live) return;
+          setOnSpeakers(s === true);
+          if (wantsEchoCancellation(s) === micEcho.current || reopeningMic.current || !mesh.current!.track("audio")) return;
+          reopeningMic.current = true;
+          try {
+            await setDevice("audio", false, false);
+            await setDevice("audio", true, false);
+          } finally {
+            reopeningMic.current = false;
+          }
+        })
         .catch(() => {});
     poll();
     const timer = setInterval(poll, OUTPUT_CHECK_MS);
@@ -370,7 +389,7 @@ export function CallApp() {
       live = false;
       clearInterval(timer);
     };
-  }, [inRoom, mic]);
+  }, [inRoom, mic, setDevice]);
 
   // ⌥⌘M / ⌥⌘V (or whatever's set) from any app.
   const toggleRef = useRef(toggle);
@@ -585,7 +604,7 @@ export function CallApp() {
       {/* Their shared screen's sound (silent unless they share it). */}
       <RemoteAudio
         stream={r.screen}
-        version={r.version}
+        version={r.screenVersion}
         audios={audios.current}
         onBlocked={onBlocked}
         volume={shareVolumeOf(lastNames.current.get(r.id))}
@@ -702,7 +721,7 @@ export function CallApp() {
         person={p}
         kind={ref.kind}
         stream={screen ? (mine ? shareStream : (p.remote?.screen ?? null)) : mine ? selfStream : (p.remote?.stream ?? null)}
-        version={p.remote?.version ?? 0}
+        version={screen ? (p.remote?.screenVersion ?? 0) : (p.remote?.version ?? 0)}
         talking={!screen && (mine ? mic && talking("") : talking(p.id))}
         mirrored={mine && !screen}
         relayed={!mine && !screen && paths.get(p.id) === "relay"}

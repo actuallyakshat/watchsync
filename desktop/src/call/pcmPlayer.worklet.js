@@ -20,11 +20,15 @@ class PcmPlayer extends AudioWorkletProcessor {
   }
 
   push(samples) {
+    if (!samples || typeof samples.length !== "number") return;
     const cap = this.buf.length / 2;
-    const frames = samples.length / 2;
+    const frames = Math.floor(samples.length / 2);
+    if (frames <= 0) return;
     for (let i = 0; i < frames; i++) {
-      this.buf[this.write * 2] = samples[i * 2];
-      this.buf[this.write * 2 + 1] = samples[i * 2 + 1];
+      const l = samples[i * 2];
+      const r = samples[i * 2 + 1];
+      this.buf[this.write * 2] = Number.isFinite(l) ? Math.max(-1, Math.min(1, l)) : 0;
+      this.buf[this.write * 2 + 1] = Number.isFinite(r) ? Math.max(-1, Math.min(1, r)) : 0;
       this.write = (this.write + 1) % cap;
     }
     this.size = Math.min(cap, this.size + frames);

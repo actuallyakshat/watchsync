@@ -381,3 +381,34 @@ test("a share's sound goes on its own transceiver, apart from the voice", async 
   await r.deliver();
   expect(pa.remoteSends).toEqual([true, true, true, false]);
 });
+
+test("screen-share tracks don't bump the voice stream's version and attach before renegotiation", async () => {
+  const r = room(["a", "b"]);
+  await connect(r);
+  const [pa, pb] = FakePC.all;
+  const voiceBefore = r.meshes.get("a")!.remotes()[0].version;
+  const screenBefore = r.meshes.get("a")!.remotes()[0].screenVersion;
+
+  // Verify replaceTrack completes before direction flips and triggers an offer.
+  const order: string[] = [];
+  const tx = pb.transceivers[2];
+  const origReplace = tx.sender.replaceTrack.bind(tx.sender);
+  tx.sender.replaceTrack = async (t) => {
+    order.push("replaceTrack");
+    return origReplace(t);
+  };
+  const origOffer = pb.onnegotiationneeded;
+  pb.onnegotiationneeded = () => {
+    order.push("negotiationneeded");
+    origOffer?.();
+  };
+
+  r.meshes.get("b")!.setTrack("screen", asTrack(new FakeTrack("video")));
+  await r.deliver();
+  expect(order).toEqual(["replaceTrack", "negotiationneeded"]);
+
+  const ofB = r.meshes.get("a")!.remotes()[0];
+  expect(ofB.version).toBe(voiceBefore);
+  expect(ofB.screenVersion).toBeGreaterThan(screenBefore);
+  expect(pa.remoteSends).toEqual([true, true, true, false]);
+});

@@ -115,10 +115,10 @@ test("joining a room connects to everyone, mic and camera off the first time", a
   expect(tipped("Riya")).toBeInTheDocument(); // in the strip
 });
 
-test("turning the mic on asks for it with echo cancellation and tells the room", async () => {
+test("turning the mic on asks for it and tells the room", async () => {
   await start();
   await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
-  expect(getUserMedia).toHaveBeenCalledWith({ audio: expect.objectContaining({ echoCancellation: true, noiseSuppression: true }) });
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalledWith({ audio: expect.objectContaining({ noiseSuppression: true }) }));
   await waitFor(() => expect(sent).toContainEqual({ type: "set_call", mic: true, cam: false, screen: false }));
   expect(sent).toContainEqual({ type: "notify", text: "Mic on" });
   expect(JSON.parse(localStorage.getItem(CALL_KEY)!).mic).toBe(true);
@@ -245,6 +245,38 @@ test("on speakers with the mic on, it asks for headphones", async () => {
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+test("echo cancellation is on only on speakers, so headphones leave other apps' sound alone", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await start();
+    await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
+    await waitFor(() => expect(getUserMedia).toHaveBeenLastCalledWith({ audio: expect.objectContaining({ echoCancellation: false }) }));
+    const first = (await getUserMedia.mock.results[0].value).getTracks()[0] as FakeTrack;
+
+    // Headphones out: the mic is reopened with echo cancellation.
+    speakers = true;
+    await act(async () => void vi.advanceTimersByTime(5000));
+    await waitFor(() => expect(getUserMedia).toHaveBeenLastCalledWith({ audio: expect.objectContaining({ echoCancellation: true }) }));
+    expect(first.readyState).toBe("ended");
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: true }));
+    const calls = getUserMedia.mock.calls.length;
+
+    // Same output: left alone. Can't tell: cancel echo to be safe.
+    await act(async () => void vi.advanceTimersByTime(5000));
+    expect(getUserMedia.mock.calls.length).toBe(calls);
+    speakers = null;
+    await act(async () => void vi.advanceTimersByTime(5000));
+    expect(getUserMedia.mock.calls.length).toBe(calls);
+
+    // Headphones back in: off again.
+    speakers = false;
+    await act(async () => void vi.advanceTimersByTime(5000));
+    await waitFor(() => expect(getUserMedia).toHaveBeenLastCalledWith({ audio: expect.objectContaining({ echoCancellation: false }) }));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a chosen camera is used, and a missing one falls back to the default", async () => {
   localStorage.setItem(CALL_KEY, JSON.stringify({ camId: "usb-cam" }));
   getUserMedia.mockRejectedValueOnce(new DOMException("gone", "OverconstrainedError"));
@@ -305,9 +337,11 @@ test("the mic is cleaned up out of the box, and can be tuned", async () => {
   await start();
   await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
   // No settings needed: system noise suppression and levelling are on.
-  expect(getUserMedia).toHaveBeenLastCalledWith({
-    audio: expect.objectContaining({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }),
-  });
+  await waitFor(() =>
+    expect(getUserMedia).toHaveBeenLastCalledWith({
+      audio: expect.objectContaining({ noiseSuppression: true, autoGainControl: true }),
+    }),
+  );
   const mic = (await getUserMedia.mock.results[0].value).getTracks()[0] as FakeTrack;
 
   await userEvent.click(await screen.findByRole("button", { name: "Expand the call" }));

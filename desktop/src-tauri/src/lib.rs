@@ -156,6 +156,7 @@ pub fn run() {
             show_call,
             hotkeys::set_call_shortcuts,
             output::output_is_speakers,
+            output::built_in_mic_for_bluetooth,
             screen::choose_share,
             share_sound::share_sound_available,
             share_sound::start_share_sound,
