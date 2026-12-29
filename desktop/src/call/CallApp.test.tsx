@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import { EMPTY, type Snapshot } from "../api";
 import { FakePC, FakeStream, FakeTrack, installFakeRtc } from "../test/fakeRtc";
+import { HIDE_KEY } from "../hideActions";
 import { CALL_KEY } from "./prefs";
 
 // --- Tauri, mocked ---------------------------------------------------------
@@ -885,4 +886,53 @@ test("leaving the room while the call is hidden gives the next call a normal win
   expect(localStorage.getItem(CALL_KEY)).toBe(size);
   emit(riya(true));
   expect(document.body).toHaveTextContent("Riya");
+});
+
+test("hiding the call stops your share and pauses the movie, and neither starts again by itself", async () => {
+  await start(riya(true));
+  await shareWindow();
+  const share = (await getDisplayMedia.mock.results[0].value).getTracks()[0] as FakeTrack;
+  await press("hide");
+  expect(share.readyState).toBe("ended");
+  await waitFor(() => expect(sent.filter((c) => c.type === "set_call").at(-1)).toMatchObject({ screen: false }));
+  expect(sent.filter((c) => c.type === "pause")).toHaveLength(1);
+  expect(sent.some((c) => c.type === "notify" && /Stopped/.test(String(c.text)))).toBe(false);
+
+  await press("hide");
+  expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+  expect(sent.filter((c) => c.type === "pause" || c.type === "toggle_play")).toHaveLength(1);
+});
+
+test("a share still being picked when the call is hidden never starts", async () => {
+  let pick!: (s: FakeStream) => void;
+  getDisplayMedia.mockImplementationOnce(() => new Promise((r) => (pick = r)));
+  await start();
+  await userEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: /A window/ }));
+  await waitFor(() => expect(getDisplayMedia).toHaveBeenCalled());
+  await press("hide");
+  const track = new FakeTrack("video");
+  await act(async () => pick(new FakeStream([track])));
+  expect(track.readyState).toBe("ended");
+  expect(sent.some((c) => c.type === "set_call" && c.screen)).toBe(false);
+});
+
+test("hiding the call leaves alone whatever's unticked in Settings", async () => {
+  await start(riya(true));
+  await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
+  await userEvent.click(screen.getByRole("button", { name: "Turn your camera on" }));
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: true, cam: true }));
+  await shareWindow();
+  // Chosen in the other window, after this one opened.
+  localStorage.setItem(HIDE_KEY, JSON.stringify({ mic: false, cam: false, sound: false, share: false, pause: false }));
+  const before = sent.length;
+  await press("hide");
+  expect(document.body).toHaveTextContent("");
+  expect(document.querySelector("audio")!.muted).toBe(false);
+  // The mic can still be turned off and on from the keyboard.
+  await press("mic");
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: false }));
+  await press("mic");
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: true, cam: true, screen: true }));
+  expect(sent.slice(before).some((c) => c.type === "pause")).toBe(false);
 });

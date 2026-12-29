@@ -8,6 +8,7 @@
 // screen takes the big spot (and brings the call up to show it).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bluetoothMics, chooseShare, EMPTY, onCallExpand, onCallShortcut, onSignal, onSnapshot, outputIsSpeakers, send, type Snapshot } from "../api";
+import { ALL_HIDE_ACTIONS, savedHideActions, type HideActions } from "../hideActions";
 import {
   CamIcon,
   CloseIcon,
@@ -114,10 +115,12 @@ export function CallApp() {
   const inRoom = snap.phase === "room" && snap.my_id !== "";
   const inRoomRef = useRef(inRoom);
   inRoomRef.current = inRoom;
-  /** Hidden in a hurry (Shift three times): nothing shown, nobody heard, and
-   * nothing sent, whatever else happens in the call. */
+  /** Hidden in a hurry (Shift three times): nothing shown, whatever else
+   * happens in the call. */
   const [hidden, setHidden] = useState(false);
   const hiddenRef = useRef(false);
+  /** What hiding it did, as chosen in Settings at the time. */
+  const hideDid = useRef<HideActions>(ALL_HIDE_ACTIONS);
   /** Friends whose camera you don't want to see in this room. */
   const [unseen, setUnseen] = useState<ReadonlySet<string>>(new Set());
   const modeRef = useRef(mode);
@@ -178,7 +181,7 @@ export function CallApp() {
   /** Turn the mic or camera on or off. `remember`: a choice, not a cleanup. */
   const setDevice = useCallback(
     async (kind: Kind, on: boolean, remember: boolean): Promise<boolean | undefined> => {
-      if (on && hiddenRef.current) return;
+      if (on && hiddenRef.current && (kind === "audio" ? hideDid.current.mic : hideDid.current.cam)) return;
       const gen = ++deviceGen.current[kind];
       const m = mesh.current!;
       const old = m.track(kind);
@@ -345,8 +348,8 @@ export function CallApp() {
         return;
       }
       if (!track) return;
-      if (!inRoomRef.current) {
-        track.stop(); // left the room while picking
+      if (!inRoomRef.current || (hiddenRef.current && hideDid.current.share)) {
+        track.stop(); // left the room, or hid the call, while picking
         return;
       }
       // Sharp text over smooth motion.
@@ -397,22 +400,26 @@ export function CallApp() {
     [mic, cam, setDevice, snap.player_open],
   );
 
-  /** Hide the call (or bring it back): the window empties, and your mic, your
-   * camera and everyone's sound go off. The mic comes back as you had it; the
-   * camera stays off until you turn it on, as when joining. */
+  /** Hide the call (or bring it back): the window empties, and whatever's
+   * chosen in Settings happens too. The mic comes back as you had it. The
+   * camera, the share and the movie wait for you to start them again. */
   const hideCall = useCallback(
     (hide: boolean) => {
       if (hide === hiddenRef.current || (hide && !inRoomRef.current)) return;
+      if (hide) hideDid.current = savedHideActions();
+      const did = hideDid.current;
       hiddenRef.current = hide;
       setHidden(hide);
       if (hide) {
         setShareMenu(false);
         setSettingsOpen(false);
-        void setDevice("audio", false, false);
-        void setDevice("video", false, false);
-      } else if (prefsRef.current.mic) void setDevice("audio", true, false);
+        if (did.mic) void setDevice("audio", false, false);
+        if (did.cam) void setDevice("video", false, false);
+        if (did.share) stopShare(false);
+        if (did.pause) void send({ type: "pause" });
+      } else if (did.mic && prefsRef.current.mic) void setDevice("audio", true, false);
     },
-    [setDevice],
+    [setDevice, stopShare],
   );
   const hideCallRef = useRef(hideCall);
   hideCallRef.current = hideCall;
@@ -544,7 +551,9 @@ export function CallApp() {
   /** Friends you can hear: only they turn the movie down. */
   const audible = people.filter((p) => prefs.voices * (prefs.volumes[p.name] ?? 1) > 0).map((p) => p.id);
   const duckFor = useRef<string[]>([]);
-  duckFor.current = prefs.duck && !hidden ? audible : [];
+  /** Hidden, and friends aren't to be heard meanwhile. */
+  const silenced = hidden && hideDid.current.sound;
+  duckFor.current = prefs.duck && !silenced ? audible : [];
 
   // Who's talking, from WebRTC's audio levels (and a meter on our own mic).
   useEffect(() => {
@@ -690,7 +699,7 @@ export function CallApp() {
         audios={audios.current}
         onBlocked={onBlocked}
         volume={prefs.voices * volumeOf(lastNames.current.get(r.id))}
-        muted={hidden}
+        muted={silenced}
         sinkId={prefs.speakerId}
       />
       {/* Their shared screen's sound (silent unless they share it). */}
@@ -700,7 +709,7 @@ export function CallApp() {
         audios={audios.current}
         onBlocked={onBlocked}
         volume={shareVolumeOf(lastNames.current.get(r.id))}
-        muted={hidden}
+        muted={silenced}
         sinkId={prefs.speakerId}
       />
     </span>
@@ -1062,7 +1071,7 @@ export function CallApp() {
           className="call-btn"
           onClick={() => hideCall(true)}
           aria-label="Hide the call"
-          data-tip={`Hide the call, with your mic, camera and friends' sound off. ${hideKey ? `${hideKey} brings it back` : "“Show call” in WatchSync brings it back"}`}
+          data-tip={`Hide the call, and do what you chose in WatchSync's settings. ${hideKey ? `${hideKey} brings it back` : "“Show call” in WatchSync brings it back"}`}
         >
           <EyeOffIcon />
         </button>

@@ -17,6 +17,8 @@ pub enum UiCmd {
     Join { code: String },
     OpenFile { path: PathBuf },
     TogglePlay,
+    /// Pause the movie for everyone; nothing if it's paused already.
+    Pause,
     SeekBy { seconds: f64 },
     SeekTo { position: f64 },
     SetCrop { crop: Crop },

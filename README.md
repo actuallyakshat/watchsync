@@ -48,10 +48,10 @@ Both also install WatchSync's helper apps, mpv (the video player) and croc
   - **Your own mix**: a Voices volume and one per friend; pick your camera
     and mic in the call window's settings.
   - **Hide it at once**: press Shift three times quickly and the call clears
-    off your screen, with your mic, your camera and friends' sound off. Do it
-    again to bring it back; your camera stays off. Typing doesn't set it off.
-    Pick other keys, or turn it off, in Settings. A screen you're sharing
-    keeps going.
+    off your screen. Your mic, your camera, friends' sound and your screen
+    share go off and the movie pauses, each of which you can untick in
+    Settings. Do it again to bring the call back. Typing doesn't set it off,
+    and you can pick other keys or turn it off.
   - **Per friend**: hide one friend's video just for you, and it stops
     downloading too.
   - **The movie dips while friends talk**, and comes back after (turn it off

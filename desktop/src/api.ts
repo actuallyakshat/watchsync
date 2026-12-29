@@ -148,6 +148,7 @@ export type Command =
   | { type: "join"; code: string }
   | { type: "open_file"; path: string }
   | { type: "toggle_play" }
+  | { type: "pause" }
   | { type: "seek_by"; seconds: number }
   | { type: "seek_to"; position: number }
   | { type: "set_crop"; crop: Crop }

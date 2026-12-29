@@ -3,6 +3,7 @@ import { cleanName, MAX_NAME } from "../name";
 import type { PlayerSetup } from "../api";
 import type { UpdateState } from "../update";
 import { CheckIcon } from "./Icons";
+import { saveHideActions, savedHideActions, type HideActions } from "../hideActions";
 import { DEFAULT_SHORTCUTS, fromEvent, label, TRIPLE_SHIFT, type Shortcuts } from "../shortcuts";
 import { useInstallAction } from "../useInstallAction";
 
@@ -26,6 +27,7 @@ export function Settings({ name, version, update, onRename, onCheck, onUpdate, s
       <h1 className="page-title">Settings</h1>
       <NameSection name={name} onRename={onRename} />
       <ShortcutsSection shortcuts={shortcuts} onChange={onShortcuts} />
+      <HideSection />
       {setup && <HelpersSection setup={setup} onInstall={onInstallHelpers} />}
       <UpdatesSection version={version} update={update} onCheck={onCheck} onUpdate={onUpdate} />
     </div>
@@ -259,8 +261,7 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
         <h2 id="shortcuts-head">Call shortcuts</h2>
         <p>Turn your mic and camera on or off from any app, even with the movie fullscreen. They only work while you're in a room.</p>
         <p>
-          <b>Hide call</b> clears the call off your screen at once, with your mic, your camera and friends' sound off. Do it
-          again to bring it back; your camera stays off. {recording === "hide" ? "Press Shift three times or a shortcut. Delete turns it off." : "Press Shift three times quickly, or pick your own keys. Typing capitals doesn't set it off."}
+          <b>Hide call</b> clears the call off your screen at once. Do it again to bring it back. {recording === "hide" ? "Press Shift three times or a shortcut. Delete turns it off." : "Press Shift three times quickly, or pick your own keys. Typing capitals doesn't set it off."}
         </p>
         {error && (
           <p className="setting-error" role="alert">
@@ -283,6 +284,42 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
             Reset
           </button>
         )}
+      </div>
+    </section>
+  );
+}
+
+const HIDE_CHOICES: [keyof HideActions, string][] = [
+  ["mic", "Turn off my mic"],
+  ["cam", "Turn off my camera"],
+  ["sound", "Silence friends"],
+  ["share", "Stop sharing my screen"],
+  ["pause", "Pause the movie for everyone"],
+];
+
+function HideSection() {
+  const [actions, setActions] = useState<HideActions>(savedHideActions);
+  return (
+    <section className="setting" aria-labelledby="hide-head">
+      <div className="setting-text">
+        <h2 id="hide-head">When you hide the call</h2>
+        <p>What else happens at once. Bringing the call back turns your mic and friends' sound back on. Your camera, screen share and the movie wait for you.</p>
+      </div>
+      <div className="setting-control checks" role="group" aria-labelledby="hide-head">
+        {HIDE_CHOICES.map(([key, what]) => (
+          <label key={key}>
+            <input
+              type="checkbox"
+              checked={actions[key]}
+              onChange={(e) => {
+                const next = { ...actions, [key]: e.target.checked };
+                setActions(next);
+                saveHideActions(next);
+              }}
+            />
+            {what}
+          </label>
+        ))}
       </div>
     </section>
   );

@@ -405,6 +405,12 @@ impl Engine {
                     self.submit(Intent::Play).await;
                 }
             }
+            UiCmd::Pause => {
+                if self.state.playing {
+                    let position = self.current_position().await;
+                    self.submit(Intent::Pause { position }).await;
+                }
+            }
             UiCmd::SeekBy { seconds } => {
                 let position = self.state.expected_position(self.host_now()) + seconds;
                 self.seek_to(position).await;

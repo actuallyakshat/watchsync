@@ -562,3 +562,15 @@ test("dragging along the movie seeks once, on letting go", async () => {
   fireEvent.pointerUp(bar, { clientX: 50 });
   expect(sent).toEqual([{ type: "seek_to", position: room.duration / 2 }]);
 });
+
+test("settings: what hiding the call does is chosen one by one, all on at first", async () => {
+  localStorage.removeItem("watchsync.hide");
+  render(<App />);
+  await openSettings();
+  const group = screen.getByRole("group", { name: "When you hide the call" });
+  const boxes = within(group).getAllByRole("checkbox") as HTMLInputElement[];
+  expect(boxes.map((b) => b.checked)).toEqual([true, true, true, true, true]);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Pause the movie for everyone" }));
+  expect(JSON.parse(localStorage.getItem("watchsync.hide")!)).toEqual({ mic: true, cam: true, sound: true, share: true, pause: false });
+  localStorage.removeItem("watchsync.hide");
+});
