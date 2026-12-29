@@ -509,6 +509,26 @@ test("settings: call shortcuts are recorded and handed to the app", async () => 
   shortcutError = null;
 });
 
+test("settings: call shortcuts still record when the button doesn't hold focus (WKWebView)", async () => {
+  localStorage.removeItem("watchsync.shortcuts");
+  render(<App />);
+  await act(async () => emit(room));
+  const { invoke } = await import("@tauri-apps/api/core");
+  await openSettings();
+  const mic = screen.getByRole("button", { name: "Mic shortcut" });
+  // Clicking a <button> in macOS WKWebView doesn't move focus to it.
+  fireEvent.click(mic);
+  expect(mic).toHaveTextContent("Press keys…");
+  expect(mic).toHaveFocus();
+  fireEvent.keyDown(document.body, { code: "Space", key: " ", shiftKey: true });
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("set_call_shortcuts", { mic: "Shift+Space", cam: "Alt+Command+KeyV", hide: "TripleShift" }),
+  );
+  expect(mic).toHaveTextContent("⇧Space");
+  // Recording a Shift+Space shortcut doesn't also toggle movie playback.
+  expect(sent).not.toContainEqual({ type: "toggle_play" });
+});
+
 test("room: subtitle size is shared, and says who set it", async () => {
   render(<App />);
   await act(async () => emit(room));
