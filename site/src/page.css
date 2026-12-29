@@ -1,0 +1,619 @@
+/* The landing page. Same tokens as the app (desktop/src/styles.css) and the
+   invite page (docs/join), so all three read as one product. Violet marks
+   only live things, as in the app. */
+
+:root {
+  color-scheme: light;
+  --page: #fafaf8;
+  --surface: #ffffff;
+  --surface-hover: #fbfbfa;
+  --side: #f4f4f1;
+  --well: #f1f1ee;
+  --ink: #18181b;
+  --ink-hover: #2c2c31;
+  --ink-2: #3f3f46;
+  --muted: #686873;
+  --line: #e6e6e9;
+  --line-strong: #cfcfd5;
+  --line-stronger: #b9b9c2;
+  --signal: #624def;
+  --s-done: #28783d;
+  --glow: 0.42;
+  --sans: "Geist Variable", system-ui, -apple-system, sans-serif;
+  --serif: "Instrument Serif", "New York", Georgia, serif;
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #161618;
+    --surface: #1c1c1f;
+    --surface-hover: #222226;
+    --side: #121214;
+    --well: #26262a;
+    --ink: #ececee;
+    --ink-hover: #d4d4d8;
+    --ink-2: #c4c4cb;
+    --muted: #91919c;
+    --line: #2e2e33;
+    --line-strong: #3f3f46;
+    --line-stronger: #52525b;
+    --signal: #9d8cff;
+    --s-done: #5bd47a;
+    --glow: 0.5;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 17px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+.wrap {
+  width: min(1168px, 100% - 64px);
+  margin-inline: auto;
+}
+
+h1,
+h2,
+h3,
+p,
+ol,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+h1,
+h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: clamp(38px, 4.6vw, 60px);
+  line-height: 1.02;
+}
+
+h3 {
+  font-size: 17px;
+  font-weight: 550;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--line-stronger);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* ---------- top ---------- */
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 25px/1 var(--serif);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.bar nav {
+  display: flex;
+  gap: 28px;
+  font-size: 15px;
+}
+
+.bar nav a {
+  padding: 6px 0;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.bar nav a:hover {
+  color: var(--ink);
+}
+
+.hero {
+  padding-top: 40px;
+}
+
+h1 {
+  font-size: clamp(50px, 8.05vw, 103px);
+  line-height: 0.95;
+  letter-spacing: -0.028em;
+}
+
+.hero-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 32px 64px;
+  margin-top: 30px;
+}
+
+.lede {
+  max-width: 35em;
+  color: var(--ink-2);
+}
+
+.get p,
+.ways p,
+.note {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* The command is the button: click anywhere on it to copy. */
+.command {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  max-width: 100%;
+  padding: 7px 7px 7px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease);
+}
+
+.command:hover {
+  border-color: var(--line-stronger);
+}
+
+.command code {
+  flex: 1;
+  min-width: 0;
+  font: 13px/1.55 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.copy {
+  flex: none;
+  min-width: 78px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--page);
+  font: 500 14px/1.3 var(--sans);
+  text-align: center;
+  transition: background-color 120ms var(--ease);
+}
+
+.command:hover .copy {
+  background: var(--ink-hover);
+}
+
+.command:active .copy {
+  transform: scale(0.97);
+}
+
+/* ---------- demos ---------- */
+
+/* Held open at the demo's own shape, so nothing moves when it arrives. */
+.demo-sync {
+  margin-top: 52px;
+  aspect-ratio: 1168 / 456;
+}
+
+.demo-call {
+  aspect-ratio: 1168 / 560;
+}
+
+.demo-send {
+  aspect-ratio: 760 / 612;
+}
+
+.try {
+  margin-top: 22px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+/* The app's struck-through mic and camera: the line draws itself. */
+.strike {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 0.2s ease,
+    opacity 0.1s ease 0.12s;
+}
+
+.strike[data-off] {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset 0.2s ease,
+    opacity 0.05s ease;
+}
+
+/* ---------- the call ---------- */
+
+.dark {
+  margin-top: 104px;
+  padding: 112px 0 120px;
+  background: #0b0b0d;
+  color: #f2f2f4;
+}
+
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 24px 64px;
+  margin-bottom: 52px;
+}
+
+.dark p {
+  color: #b4b4bd;
+}
+
+kbd {
+  padding: 2px 6px;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 5px;
+  background: rgb(255 255 255 / 0.06);
+  color: #f2f2f4;
+  font: 500 0.82em/1 var(--sans);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* ---------- sending ---------- */
+
+.send-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 760px);
+  align-items: center;
+  gap: 40px 56px;
+  padding: 128px 0;
+}
+
+.send-copy p {
+  margin-top: 20px;
+  color: var(--ink-2);
+}
+
+.send-copy p + p {
+  margin-top: 14px;
+  color: var(--muted);
+}
+
+.send-section h2 {
+  font-size: clamp(38px, 4vw, 52px);
+}
+
+/* ---------- steps, details, answers ---------- */
+
+.start,
+.more,
+.answers {
+  padding: 72px 0;
+  border-top: 1px solid var(--line);
+}
+
+.start ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px 48px;
+  margin-top: 44px;
+  counter-reset: step;
+  list-style: none;
+}
+
+.start li {
+  counter-increment: step;
+}
+
+.start li::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: 12px;
+  font: 44px/1 var(--serif);
+  color: var(--muted);
+}
+
+.start li p,
+.more dd,
+.answers p {
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.start code {
+  font: 0.86em var(--mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.more,
+.answers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 32px 56px;
+}
+
+.more h2,
+.answers h2 {
+  font-size: clamp(34px, 3.4vw, 44px);
+}
+
+.more dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px 48px;
+}
+
+.more dt {
+  font-weight: 550;
+}
+
+.answers {
+  padding-bottom: 120px;
+}
+
+.answers details {
+  border-bottom: 1px solid var(--line);
+}
+
+.answers details:first-child summary {
+  padding-top: 6px;
+}
+
+.answers summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 18px 0;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+
+.answers summary::-webkit-details-marker {
+  display: none;
+}
+
+.answers summary::after {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 160ms var(--ease);
+}
+
+.answers details[open] summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.answers details p {
+  max-width: 40em;
+  margin: 0;
+  padding: 0 0 20px;
+}
+
+/* ---------- install ---------- */
+
+.install {
+  padding: 104px 0;
+  background: var(--well);
+}
+
+.install h2 {
+  font-size: clamp(44px, 6.4vw, 84px);
+  letter-spacing: -0.024em;
+}
+
+.ways {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px 48px;
+  margin-top: 44px;
+}
+
+.ways .command {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.note {
+  margin-top: 32px;
+}
+
+footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 16px 56px;
+  padding: 40px 0 56px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+footer p:first-child {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 4px;
+  color: var(--ink-2);
+}
+
+.credits {
+  max-width: 44em;
+}
+
+/* ---------- narrower ---------- */
+
+@media (max-width: 1080px) {
+  .send-section {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    padding: 96px 0;
+  }
+
+  .send-copy {
+    width: 100%;
+    max-width: 760px;
+  }
+
+  .demo-send {
+    width: 100%;
+    max-width: 760px;
+  }
+
+  .hero-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .get {
+    justify-self: start;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  body {
+    font-size: 16px;
+  }
+
+  .wrap {
+    width: min(100% - 32px, 560px);
+  }
+
+  .bar {
+    padding: 18px 0;
+  }
+
+  .hero {
+    padding-top: 28px;
+  }
+
+  .hero-row {
+    margin-top: 20px;
+    gap: 24px;
+  }
+
+  .command {
+    gap: 12px;
+    padding-left: 13px;
+  }
+
+  .command code {
+    font-size: 12px;
+  }
+
+  .demo-sync {
+    margin-top: 36px;
+  }
+
+  .demo-call {
+    aspect-ratio: 358 / 380;
+  }
+
+  .dark {
+    margin-top: 80px;
+    padding: 72px 0 80px;
+  }
+
+  .head,
+  .start ol,
+  .more,
+  .more dl,
+  .answers,
+  .ways,
+  footer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .head {
+    margin-bottom: 32px;
+  }
+
+  .start ol,
+  .more dl {
+    gap: 26px;
+  }
+
+  .start,
+  .more,
+  .answers {
+    padding: 56px 0;
+  }
+
+  .install {
+    padding: 72px 0;
+  }
+}
+
+/* The three stages switch to their phone designs at these widths of their
+   own, so the held space has to switch with them. */
+@media (max-width: 823px) {
+  .demo-sync {
+    aspect-ratio: auto;
+    height: min(604px, calc((100vw - 32px) * 604 / 358));
+  }
+
+}
+
+@media (max-width: 591px) {
+  .demo-send {
+    aspect-ratio: auto;
+    height: min(408px, calc((100vw - 32px) * 408 / 358));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

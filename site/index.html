@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WatchSync: movie night, from separate couches</title>
+    <meta name="description" content="Watch the same movie with a friend on another Mac, in sync, with a call floating on top. Pause on one Mac and it pauses on all of them. Free, no accounts." />
+    <meta name="theme-color" content="#fafaf8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)" />
+    <link rel="canonical" href="https://actuallyakshat.github.io/watchsync/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://actuallyakshat.github.io/watchsync/" />
+    <meta property="og:title" content="Movie night, from separate couches" />
+    <meta property="og:description" content="WatchSync plays the same movie on your Mac and your friend's, in sync, with a call floating on top." />
+    <meta property="og:image" content="https://actuallyakshat.github.io/watchsync/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="./icon.png" />
+    <script type="module" src="/src/main.tsx"></script>
+  </head>
+  <body>
+    <header class="bar wrap">
+      <a class="brand" href="./" aria-label="WatchSync">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 5.6c0-1 1-1.6 1.9-1.1l8.4 5.1c.8.5.8 1.7 0 2.2l-8.4 5.1C5 17.4 4 16.8 4 15.8z" fill="currentColor" opacity=".35" />
+          <path d="M9 5.6c0-1 1-1.6 1.9-1.1l8.4 5.1c.8.5.8 1.7 0 2.2l-8.4 5.1c-.9.5-1.9-.1-1.9-1.1z" fill="currentColor" />
+        </svg>
+        WatchSync
+      </a>
+      <nav aria-label="Main">
+        <a href="https://github.com/actuallyakshat/watchsync">GitHub</a>
+        <a href="#install">Install</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero wrap">
+        <h1>Movie night, from separate couches.</h1>
+        <div class="hero-row">
+          <p class="lede">
+            WatchSync plays the same movie on your Mac and your friend’s. Pause on one and it pauses on both, while your call floats over the film.
+          </p>
+          <div class="get">
+            <button type="button" class="command" data-copy="brew install --cask actuallyakshat/tap/watchsync">
+              <code>brew install --cask actuallyakshat/tap/watchsync</code>
+              <span class="copy" aria-live="polite">Copy</span>
+            </button>
+            <p>Free, for Mac. Paste it into Terminal. <a href="#install">No Homebrew?</a></p>
+          </div>
+        </div>
+        <div id="demo-sync" class="demo demo-sync"></div>
+        <p class="try">Press either space bar. Both Macs stop on the same frame.</p>
+      </section>
+
+      <section class="dark">
+        <div class="wrap">
+          <div class="head">
+            <h2>They’re right there with you.</h2>
+            <p>
+              Joining the room joins the call. It floats over the movie, fullscreen included, as a small strip or as big as you like. Press <kbd>⌥⌘V</kbd> for your camera or <kbd>⌥⌘M</kbd> for your mic, and the movie keeps playing. Your camera stays off until you turn it on.
+            </p>
+          </div>
+          <div id="demo-call" class="demo demo-call"></div>
+        </div>
+      </section>
+
+      <section class="send-section wrap">
+        <div class="send-copy">
+          <h2>Only one of you has the movie?</h2>
+          <p>
+            Share your copy in the room and your friend gets it straight from your Mac. Nothing is uploaded to a cloud drive first. The copy is checked when it lands, then it opens by itself.
+          </p>
+          <p>
+            Some networks won’t let two Macs connect directly. Then it goes through a relay, which is slower, and the app tells you so. If a download drops, it picks up where it stopped.
+          </p>
+        </div>
+        <div id="demo-send" class="demo demo-send"></div>
+      </section>
+
+      <section class="wrap start">
+        <h2>Three steps to the opening credits</h2>
+        <ol>
+          <li>
+            <h3>Host a room</h3>
+            <p>Open WatchSync and choose your movie.</p>
+          </li>
+          <li>
+            <h3>Send the link</h3>
+            <p>It ends in a short code like <code>abc-defg-hij</code>. Your friend clicks it and they’re in.</p>
+          </li>
+          <li>
+            <h3>Press play</h3>
+            <p>Every Mac starts at the same instant. After that, anyone can pause or skip.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="wrap more">
+        <h2>The rest of the evening</h2>
+        <dl>
+          <div>
+            <dt>One picture</dt>
+            <dd>Pick a crop, from 4:3 to IMAX to 2.76:1, and everyone sees the same part of the frame.</dd>
+          </div>
+          <div>
+            <dt>Chat and reactions</dt>
+            <dd>In the sidebar, and on the movie itself.</dd>
+          </div>
+          <div>
+            <dt>Your own sound</dt>
+            <dd>Choose your audio track and subtitles, boost dialogue, and set each friend’s volume.</dd>
+          </div>
+          <div>
+            <dt>Screen sharing</dt>
+            <dd>Show a window or the whole screen while you argue about what to watch.</dd>
+          </div>
+          <div>
+            <dt>Bad Wi-Fi</dt>
+            <dd>If your connection drops, the movie keeps playing and you rejoin on your own.</dd>
+          </div>
+          <div>
+            <dt>Early sleepers</dt>
+            <dd>If the host leaves, the next person takes over and the room carries on.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="wrap answers">
+        <h2>Good to know</h2>
+        <div>
+          <details>
+            <summary>Does it work with Netflix or other streaming?</summary>
+            <p>No. WatchSync plays movie files that are on your Mac.</p>
+          </details>
+          <details>
+            <summary>Does everyone need the movie?</summary>
+            <p>Yes, everyone plays the same file from their own Mac. WatchSync checks that the copies match, and anyone who doesn’t have it can get it from a friend in the room.</p>
+          </details>
+          <details>
+            <summary>Can a friend join from Windows or a phone?</summary>
+            <p>Not today. It runs on Macs, both Apple silicon and Intel.</p>
+          </details>
+          <details>
+            <summary>How many people can watch?</summary>
+            <p>It’s made for two people or a small group. Everyone in the call connects to everyone else, so it’s best kept to a couch’s worth.</p>
+          </details>
+          <details>
+            <summary>What goes through a server?</summary>
+            <p>There are no accounts, and your movie is never stored online. Room codes are looked up on a public address server run by iroh, the networking library WatchSync uses. When two Macs can’t connect directly, the encrypted traffic passes through a relay.</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="install" id="install">
+        <div class="wrap">
+          <h2>Pick a movie. Bring a friend.</h2>
+          <div class="ways">
+            <div>
+              <h3>With Homebrew</h3>
+              <button type="button" class="command" data-copy="brew install --cask actuallyakshat/tap/watchsync">
+                <code>brew install --cask actuallyakshat/tap/watchsync</code>
+                <span class="copy" aria-live="polite">Copy</span>
+              </button>
+            </div>
+            <div>
+              <h3>Without it</h3>
+              <button type="button" class="command" data-copy='/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/actuallyakshat/watchsync/main/scripts/install.sh)"'>
+                <code>/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/actuallyakshat/watchsync/main/scripts/install.sh)"</code>
+                <span class="copy" aria-live="polite">Copy</span>
+              </button>
+              <p>This one installs Homebrew first, then WatchSync.</p>
+            </div>
+          </div>
+          <p class="note">Paste either into Terminal. Both also install mpv, the video player, and croc, a backup way to send movies.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>
+        <a href="https://github.com/actuallyakshat/watchsync">Source on GitHub</a>
+        <a href="https://github.com/actuallyakshat/watchsync/releases">Release notes</a>
+      </p>
+      <p class="credits">
+        The film is <a href="https://durian.blender.org">Sintel</a>, © copyright Blender Foundation, shortened and cropped here under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Portraits by Stephen Okonkwo and Andriyko Podilnyk on <a href="https://unsplash.com">Unsplash</a>. The people and films shown don’t endorse WatchSync.
+      </p>
+    </footer>
+  </body>
+</html>
