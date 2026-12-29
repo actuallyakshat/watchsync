@@ -52,8 +52,8 @@ Both also install WatchSync's helper apps, mpv (the video player) and croc
     again to bring it back; your camera stays off. Typing doesn't set it off.
     Pick other keys, or turn it off, in Settings. A screen you're sharing
     keeps going.
-  - **Per friend**: hide one friend's video just for you (it stops
-    downloading too), and set how loud each friend is.
+  - **Per friend**: hide one friend's video just for you, and it stops
+    downloading too.
   - **The movie dips while friends talk**, and comes back after (turn it off
     in call settings).
   - **Clean mic out of the box**: a voice gate keeps typing, mouse clicks
@@ -63,9 +63,9 @@ Both also install WatchSync's helper apps, mpv (the video player) and croc
     change your input volume.
   - **Noise removal while you talk** (RNNoise, on your Mac) takes fans and
     room noise out from under your voice.
-  - **Bluetooth headsets**: using a headset's own mic drops the headset to
-    phone-call sound, movie included. On the system default mic, the call
-    uses your Mac's mic instead, so the movie keeps its full sound.
+  - **Bluetooth headsets**: a headset's own mic can drop everything you hear
+    to phone-call sound. With the microphone on System default, the call
+    uses your Mac's mic instead.
   - **Headphones**: on speakers with your mic on, it asks for headphones,
     since friends would hear the movie twice.
   - **Gets through**: if two Macs can't connect directly, the call relays

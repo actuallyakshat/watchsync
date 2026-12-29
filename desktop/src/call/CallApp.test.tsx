@@ -842,3 +842,47 @@ test("a mic that's unplugged is replaced by the default one, not left off", asyn
   await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: true }));
 });
+
+test("the first time ever, mic names are blank until one is open: the headset's is let go for the Mac's", async () => {
+  builtIn = "MacBook Pro Microphone";
+  const enumerateDevices = vi.fn(async () => {
+    const allowed = getUserMedia.mock.calls.length > 0;
+    return ["AirPods", "MacBook Pro Microphone"].map((label, i) => ({
+      kind: "audioinput",
+      deviceId: allowed ? `d${i}` : "",
+      label: allowed ? label : "",
+    }));
+  });
+  Object.assign(navigator.mediaDevices, { enumerateDevices });
+  await start();
+  await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+  expect(getUserMedia).toHaveBeenLastCalledWith({ audio: expect.objectContaining({ deviceId: { exact: "d1" } }) });
+  const headset = (await getUserMedia.mock.results[0].value).getTracks()[0] as FakeTrack;
+  expect(headset.readyState).toBe("ended");
+});
+
+test("hiding the call brings the movie back up, though a friend is still talking", async () => {
+  await start();
+  await waitFor(() => expect(FakePC.all).toHaveLength(1));
+  FakePC.all[0].transceivers[0].receiver.getSynchronizationSources = () => [{ audioLevel: 0.3 }];
+  const ducks = () => sent.filter((c) => c.type === "duck").map((c) => c.on);
+  await waitFor(() => expect(ducks()).toEqual([true]), { timeout: 2000 });
+  await press("hide");
+  await waitFor(() => expect(ducks()).toEqual([true, false]), { timeout: 1000 });
+  await new Promise((r) => setTimeout(r, 500));
+  expect(ducks()).toEqual([true, false]);
+});
+
+test("leaving the room while the call is hidden gives the next call a normal window, at its old size", async () => {
+  await start(riya(true));
+  const size = localStorage.getItem(CALL_KEY);
+  await press("hide");
+  act(() => resized(...sizes.at(-1)!)); // macOS reports the shrink
+  expect(frames.at(-1)).toBe(true);
+  emit({ ...EMPTY });
+  await waitFor(() => expect(frames.at(-1)).toBe(false));
+  expect(localStorage.getItem(CALL_KEY)).toBe(size);
+  emit(riya(true));
+  expect(document.body).toHaveTextContent("Riya");
+});
