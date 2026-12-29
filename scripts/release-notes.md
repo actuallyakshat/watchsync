@@ -1,5 +1,16 @@
 Watch the same movie with friends on separate Macs, in sync. Everyone plays their own copy; pause, play or seek on any Mac and it happens for everyone. No accounts.
 
+## New in 0.8.0: quick-hide privacy key, per-friend video hide, and better call sound
+
+- **Hide the call at once**: press **Shift three times quickly** from any app to clear the call off your screen. By default it hides the call, mutes your mic, turns off your camera, silences friends' sound, stops screen sharing, and pauses the movie — and you can tick or untick each action (or pick a different shortcut) in Settings. Press it again to bring everything back.
+- **Hide a friend's video just for you**: hover any friend's tile to hide their video locally without affecting them (and stop downloading their video while hidden).
+- **Fixed screen-share sound breaking call audio**: sharing your screen with your Mac's sound on now shares a single 48 kHz audio engine with the mic and resamples system audio cleanly, preventing white noise and audio dropouts.
+- **Better call and movie sound**:
+  - **On-device noise removal (RNNoise)** cleans up fans and room noise underneath your voice while you talk.
+  - **Movie ducking**: the movie dips gently while friends talk and comes back smoothly after (toggle in call settings).
+  - **Cleaner Bluetooth and headphone audio**: on headphones, macOS voice processing stays off so the movie isn't dulled; with a Bluetooth headset on System default, the call uses your Mac's built-in mic instead of dropping your headset into phone-call mode.
+- **Polished icons, animations, and call UI** across the floating call window and main app.
+
 ## New in 0.7.3
 
 - **Show call brings the call to the middle of your screen**, on the display WatchSync is on, even if you'd left it in a corner or on another display.
