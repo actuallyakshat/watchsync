@@ -3,15 +3,22 @@
 export interface Shortcuts {
   mic: string;
   cam: string;
+  /** Hides the call and shows it again. "" is off. */
+  hide: string;
 }
 
+/** Shift pressed three times quickly (watched for by the Rust side). */
+export const TRIPLE_SHIFT = "TripleShift";
+
 export const SHORTCUTS_KEY = "watchsync.shortcuts";
-export const DEFAULT_SHORTCUTS: Shortcuts = { mic: "Alt+Command+KeyM", cam: "Alt+Command+KeyV" };
+export const DEFAULT_SHORTCUTS: Shortcuts = { mic: "Alt+Command+KeyM", cam: "Alt+Command+KeyV", hide: TRIPLE_SHIFT };
 
 export function savedShortcuts(): Shortcuts {
   try {
     const s = JSON.parse(localStorage.getItem(SHORTCUTS_KEY) ?? "null");
-    return s && typeof s.mic === "string" && typeof s.cam === "string" ? s : DEFAULT_SHORTCUTS;
+    return s && typeof s.mic === "string" && typeof s.cam === "string"
+      ? { mic: s.mic, cam: s.cam, hide: typeof s.hide === "string" ? s.hide : DEFAULT_SHORTCUTS.hide }
+      : DEFAULT_SHORTCUTS;
   } catch {
     return DEFAULT_SHORTCUTS;
   }
@@ -37,6 +44,8 @@ const SYMBOLS: Record<string, string> = { Control: "⌃", Alt: "⌥", Shift: "�
 
 /** "Alt+Command+KeyM" → "⌥⌘M". */
 export function label(shortcut: string): string {
+  if (shortcut === TRIPLE_SHIFT) return "⇧⇧⇧";
+  if (!shortcut) return "Off";
   return shortcut
     .split("+")
     .map((p) => SYMBOLS[p] ?? p.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Arrow/, ""))

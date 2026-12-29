@@ -2,7 +2,9 @@
 
 import {
   applyEncoding,
+  DUO_VIDEO_BITRATE,
   encodingFor,
+  MAX_VIDEO_BITRATE,
   MIN_VIDEO_BITRATE,
   preferHardwareVideo,
   richOpus,
@@ -38,6 +40,9 @@ export interface Remote {
   state: RTCPeerConnectionState;
   /** Bumped whenever `stream`'s tracks change, so views can reattach. */
   version: number;
+  /** Bumped whenever `screen`'s tracks change (kept apart from `version` so
+   * screen-share tracks don't disturb voice playback). */
+  screenVersion: number;
   /** The receiver of their audio, for speaking levels. */
   audio: RTCRtpReceiver | null;
 }
@@ -45,18 +50,26 @@ export interface Remote {
 export type Send = (to: string, data: SignalData) => void;
 
 export const RETRY_MS = 12_000;
+/** A path that's gone quiet this long gets looked for anew. WebRTC itself
+ * waits about 30 s to call it failed; a blink fixes itself sooner. */
+export const RESTART_ICE_MS = 3_000;
 
 export class Link {
   readonly session = randomId();
   /** The other side's connection, once heard from. */
   remoteSession: string | null = null;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private quiet: ReturnType<typeof setTimeout> | undefined;
+  /** The only link in the call / the media goes straight between the Macs. */
+  private duo = false;
+  private direct = false;
   private pc: RTCPeerConnection;
   private makingOffer = false;
   private ignoreOffer = false;
   private stream = new MediaStream();
   private screen = new MediaStream();
   private version = 0;
+  private screenVersion = 0;
   private tx: Record<Kind, RTCRtpTransceiver | null> = { audio: null, video: null, screen: null, screenAudio: null };
   /** The other side's first description has been applied (the answering
    * side has adopted the offer's transceivers). */
@@ -91,15 +104,33 @@ export class Link {
       // screen share (both sides see transceivers in the same, m-line order).
       const same = this.pc.getTransceivers().filter((t) => t.receiver.track.kind === track.kind);
       const into = transceiver && same.indexOf(transceiver) > 0 ? this.screen : this.stream;
-      for (const t of into.getTracks()) if (t.kind === track.kind && t !== track) into.removeTrack(t);
-      if (!into.getTracks().includes(track)) into.addTrack(track);
-      this.version++;
-      this.onChange();
+      let changed = false;
+      for (const t of into.getTracks()) {
+        if (t.kind === track.kind && t !== track) {
+          into.removeTrack(t);
+          changed = true;
+        }
+      }
+      if (!into.getTracks().includes(track)) {
+        into.addTrack(track);
+        changed = true;
+      }
+      if (changed) {
+        if (into === this.screen) this.screenVersion++;
+        else this.version++;
+        this.onChange();
+      }
     };
     this.pc.onconnectionstatechange = () => {
       // A network change (Wi-Fi to Ethernet, a VPN) can break the path:
       // look for a new one rather than give up.
+      clearTimeout(this.quiet);
       if (this.pc.connectionState === "failed" && !this.closed) this.pc.restartIce();
+      if (this.pc.connectionState === "disconnected") {
+        this.quiet = setTimeout(() => {
+          if (!this.closed && this.pc.connectionState === "disconnected") this.pc.restartIce();
+        }, RESTART_ICE_MS);
+      }
       if (this.pc.connectionState === "connected") this.retryAfter = RETRY_MS;
       this.onChange();
     };
@@ -118,6 +149,18 @@ export class Link {
       this.openChannel();
       this.adopted = true;
     }
+  }
+
+  setDuo(duo: boolean) {
+    if (duo === this.duo) return;
+    this.duo = duo;
+    if (this.tx.video?.sender.track) this.encode();
+  }
+
+  private setDirect(direct: boolean) {
+    if (direct === this.direct) return;
+    this.direct = direct;
+    if (this.tx.video?.sender.track) this.encode();
   }
 
   want(size: Size) {
@@ -161,7 +204,7 @@ export class Link {
         if (this.closed) return;
         const settings = sender.track?.getSettings?.();
         const src = settings?.width && settings?.height ? { w: settings.width, h: settings.height } : null;
-        const e = encodingFor(src, this.theirWant);
+        const e = encodingFor(src, this.theirWant, this.duo && this.direct ? DUO_VIDEO_BITRATE : MAX_VIDEO_BITRATE);
         await applyEncoding(
           sender,
           { active: e.active, scaleResolutionDownBy: e.scale, maxBitrate: e.maxBitrate, maxFramerate: 30 },
@@ -185,7 +228,9 @@ export class Link {
         if (pairId ? s.id === pairId : s.nominated && s.state === "succeeded") pair = s;
       });
       if (!pair?.localCandidateId) return null;
-      return stats.get(pair.localCandidateId)?.candidateType === "relay" ? "relay" : "direct";
+      const path = stats.get(pair.localCandidateId)?.candidateType === "relay" ? "relay" : "direct";
+      this.setDirect(path === "direct");
+      return path;
     } catch {
       return null;
     }
@@ -198,17 +243,24 @@ export class Link {
       screen: this.screen,
       state: this.pc.connectionState,
       version: this.version,
+      screenVersion: this.screenVersion,
       audio: this.tx.audio?.receiver ?? null,
     };
   }
 
   async send(kind: Kind, track: MediaStreamTrack | null) {
     if (this.closed) return;
-    if (SHARE.includes(kind)) this.shareDirection(kind, track !== null);
+    const isShare = SHARE.includes(kind);
+    if (isShare && track !== null && !this.tx[kind]) this.shareDirection(kind, true);
     const t = this.tx[kind];
     if (!t) return; // adopted later, with the current track
     try {
+      // Attach or clear the track before changing transceiver direction, so
+      // negotiationneeded fires with the new track already in place.
       await t.sender.replaceTrack(track);
+      if (this.closed || this.local(kind) !== track) return;
+      if (isShare) this.shareDirection(kind, track !== null);
+      if (kind === "audio" && track) this.prioritiseVoice();
       if (kind === "video" && track) this.encode();
       if (kind === "screen" && track) this.encodeScreen();
     } catch (e) {
@@ -229,6 +281,15 @@ export class Link {
     }
     const want: RTCRtpTransceiverDirection = sharing ? "sendrecv" : "recvonly";
     if (t.direction !== want) t.direction = want; // renegotiates
+  }
+
+  /** When there isn't room for everything, the voice goes first. */
+  private prioritiseVoice() {
+    const sender = this.tx.audio?.sender;
+    if (!sender || this.closed) return;
+    this.encoding = this.encoding
+      .then(() => (this.closed ? undefined : applyEncoding(sender, { priority: "high", networkPriority: "high" }, {})))
+      .catch(() => {}); // not in this WebKit: as before
   }
 
   /** Text on a shared screen stays sharp; motion may get choppy. */
@@ -283,6 +344,7 @@ export class Link {
   close() {
     this.closed = true;
     if (this.watchdog) clearTimeout(this.watchdog);
+    clearTimeout(this.quiet);
     if (this.channel) this.channel.onopen = this.channel.onmessage = null;
     this.channel?.close();
     this.pc.onicecandidate = this.pc.onnegotiationneeded = this.pc.ontrack = this.pc.onconnectionstatechange = null;

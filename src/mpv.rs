@@ -12,6 +12,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+
+/// How often a volume fade moves.
+const FADE_STEP: Duration = Duration::from_millis(25);
 
 #[derive(Debug)]
 pub enum MpvEvent {
@@ -25,6 +29,13 @@ pub enum MpvEvent {
     SubScale(f64),
     /// mpv quit (window closed).
     Exited,
+}
+
+/// Where the movie's extra gain is heading.
+#[derive(Default)]
+struct Fade {
+    to: f64,
+    task: Option<JoinHandle<()>>,
 }
 
 /// PID of the running player, so the app can close it on quit
@@ -135,6 +146,9 @@ pub struct Mpv {
     next_id: AtomicU64,
     pid: u32,
     socket: PathBuf,
+    /// Extra gain on the movie's sound right now, in dB, and its fade.
+    gain: Mutex<f64>,
+    fade: Mutex<Fade>,
     _child: Child,
 }
 
@@ -273,6 +287,8 @@ impl Mpv {
             next_id: AtomicU64::new(1),
             pid,
             socket,
+            gain: Mutex::new(0.0),
+            fade: Mutex::default(),
             _child: child,
         };
         mpv.command(json!(["observe_property", 1, "pause"])).await?;
@@ -383,6 +399,38 @@ impl Mpv {
         self.command(json!(["set_property", "af", comfort.audio_filters()]))
             .await?;
         Ok(())
+    }
+
+    /// Fade the movie's sound to `to` dB of extra gain (0 = as it is), on top
+    /// of the volume the person set with mpv's own keys. Down quickly, so the
+    /// first words are heard; back up slowly. mpv before 0.39 has no
+    /// `volume-gain`: nothing happens there.
+    pub fn fade_gain(self: &Arc<Self>, to: f64) {
+        let mut fade = self.fade.lock().unwrap();
+        if fade.to == to {
+            return; // there, or on its way
+        }
+        fade.to = to;
+        if let Some(old) = fade.task.take() {
+            old.abort();
+        }
+        let from = *self.gain.lock().unwrap();
+        let steps = if to < from { 10 } else { 32 };
+        // Weak, so a fade doesn't keep a closed player running.
+        let mpv = Arc::downgrade(self);
+        fade.task = Some(tokio::spawn(async move {
+            for i in 1..=steps {
+                let Some(mpv) = mpv.upgrade() else { return };
+                let gain = if i == steps { to } else { from + (to - from) * f64::from(i) / f64::from(steps) };
+                // Noted first: a new fade that interrupts goes on from here.
+                *mpv.gain.lock().unwrap() = gain;
+                if mpv.command(json!(["set_property", "volume-gain", gain])).await.is_err() {
+                    return;
+                }
+                drop(mpv);
+                tokio::time::sleep(FADE_STEP).await;
+            }
+        }));
     }
 
     pub async fn set_sub_scale(&self, scale: f64) -> Result<()> {

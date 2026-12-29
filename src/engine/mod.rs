@@ -27,6 +27,10 @@ use tokio::sync::mpsc;
 use tokio::time::{MissedTickBehavior, timeout};
 use transfers::Transfer;
 
+/// How much quieter the movie plays while a friend talks, in dB: under the
+/// voice, but still easy to follow.
+const DUCK_DB: f64 = -9.0;
+
 enum Role {
     None,
     Host {
@@ -140,6 +144,8 @@ struct Engine {
     departed: HashMap<String, (String, Instant)>,
     chat: Vec<ChatLine>,
     tracks: Vec<Track>,
+    /// A friend is talking: the movie plays quieter on this Mac.
+    duck: bool,
     comfort: Comfort,
     /// (player generation, comfort) last applied to mpv.
     applied_comfort: Option<(u64, Comfort)>,
@@ -237,6 +243,7 @@ pub async fn run_with(
         departed: HashMap::new(),
         chat: Vec::new(),
         tracks: Vec::new(),
+        duck: false,
         comfort: Comfort::default(),
         applied_comfort: None,
         error: None,
@@ -329,7 +336,11 @@ impl Engine {
     // ---------------------------------------------------------------- UI
 
     async fn on_ui(&mut self, cmd: UiCmd) {
-        self.error = None;
+        // The call sends these on its own: they don't dismiss an error the
+        // person hasn't read yet.
+        if !matches!(cmd, UiCmd::Signal { .. } | UiCmd::SetCall { .. } | UiCmd::Duck { .. } | UiCmd::Notify { .. }) {
+            self.error = None;
+        }
         match cmd {
             UiCmd::Host => {
                 if self.phase != Phase::Home {
@@ -394,6 +405,12 @@ impl Engine {
                     self.submit(Intent::Play).await;
                 }
             }
+            UiCmd::Pause => {
+                if self.state.playing {
+                    let position = self.current_position().await;
+                    self.submit(Intent::Pause { position }).await;
+                }
+            }
             UiCmd::SeekBy { seconds } => {
                 let position = self.state.expected_position(self.host_now()) + seconds;
                 self.seek_to(position).await;
@@ -454,6 +471,10 @@ impl Engine {
                 if let Some(text) = clean_chat(&text) {
                     self.osd(&text).await;
                 }
+            }
+            UiCmd::Duck { on } => {
+                self.duck = on;
+                self.apply_duck();
             }
             UiCmd::ToggleFullscreen => {
                 if let Some(mpv) = self.mpv.clone() {
@@ -622,6 +643,7 @@ impl Engine {
         self.mic = false;
         self.cam = false;
         self.screen = false;
+        self.duck = false;
     }
 
     /// Drop any open mpv handle and clear all player-derived state.
@@ -693,6 +715,13 @@ impl Engine {
         }
     }
 
+    /// Fade the movie down or up. Its own volume setting isn't touched.
+    fn apply_duck(&self) {
+        if let Some(mpv) = &self.mpv {
+            mpv.fade_gain(if self.duck { DUCK_DB } else { 0.0 });
+        }
+    }
+
     async fn current_position(&self) -> f64 {
         if let Some(mpv) = &self.mpv
             && let Ok(pos) = mpv.time_pos().await
@@ -740,6 +769,7 @@ impl Engine {
                 self.apply_crop().await;
                 self.apply_sub_scale().await;
                 self.apply_comfort().await;
+                self.apply_duck();
             }
             Err(e) => self.error = Some(e.to_string()),
         }

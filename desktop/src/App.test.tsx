@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 import type { Snapshot } from "./api";
@@ -489,14 +489,14 @@ test("settings: call shortcuts are recorded and handed to the app", async () => 
   localStorage.removeItem("watchsync.shortcuts");
   render(<App />);
   const { invoke } = await import("@tauri-apps/api/core");
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_call_shortcuts", { mic: "Alt+Command+KeyM", cam: "Alt+Command+KeyV" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_call_shortcuts", { mic: "Alt+Command+KeyM", cam: "Alt+Command+KeyV", hide: "TripleShift" }));
   await openSettings();
   const mic = screen.getByRole("button", { name: "Mic shortcut" });
   expect(mic).toHaveTextContent("⌥⌘M");
   await userEvent.click(mic);
   expect(mic).toHaveTextContent("Press keys…");
   await userEvent.keyboard("{Control>}{Shift>}k{/Shift}{/Control}");
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_call_shortcuts", { mic: "Control+Shift+KeyK", cam: "Alt+Command+KeyV" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("set_call_shortcuts", { mic: "Control+Shift+KeyK", cam: "Alt+Command+KeyV", hide: "TripleShift" }));
   expect(mic).toHaveTextContent("⌃⇧K");
   expect(JSON.parse(localStorage.getItem("watchsync.shortcuts")!).mic).toBe("Control+Shift+KeyK");
 
@@ -528,4 +528,49 @@ test("room: subtitle size is shared, and says who set it", async () => {
 
   await act(async () => emit({ ...room, sub_scale: 3, sub_scale_by: "Riya" }));
   expect(screen.getByRole("button", { name: "Bigger subtitles" })).toBeDisabled();
+});
+
+test("settings: hiding the call can be Shift three times, other keys, or off", async () => {
+  localStorage.removeItem("watchsync.shortcuts");
+  render(<App />);
+  await openSettings();
+  const hide = screen.getByRole("button", { name: "Hide call shortcut" });
+  const saved = () => JSON.parse(localStorage.getItem("watchsync.shortcuts")!).hide;
+  expect(hide).toHaveTextContent("⇧⇧⇧");
+  await userEvent.click(hide);
+  await userEvent.keyboard("{Backspace}");
+  await waitFor(() => expect(hide).toHaveTextContent("Off"));
+  expect(saved()).toBe("");
+  await userEvent.click(hide);
+  await userEvent.keyboard("{Alt>}{Meta>}h{/Meta}{/Alt}");
+  await waitFor(() => expect(hide).toHaveTextContent("⌥⌘H"));
+  await userEvent.click(hide);
+  await userEvent.keyboard("{Shift}{Shift}{Shift}");
+  await waitFor(() => expect(saved()).toBe("TripleShift"));
+});
+
+test("dragging along the movie seeks once, on letting go", async () => {
+  render(<App />);
+  await act(async () => emit(room));
+  const bar = screen.getByRole("slider", { name: "Position" });
+  bar.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
+  sent.length = 0;
+  fireEvent.pointerDown(bar, { clientX: 10, button: 0 });
+  fireEvent.pointerMove(bar, { clientX: 30 });
+  fireEvent.pointerMove(bar, { clientX: 50 });
+  expect(sent).toEqual([]);
+  fireEvent.pointerUp(bar, { clientX: 50 });
+  expect(sent).toEqual([{ type: "seek_to", position: room.duration / 2 }]);
+});
+
+test("settings: what hiding the call does is chosen one by one, all on at first", async () => {
+  localStorage.removeItem("watchsync.hide");
+  render(<App />);
+  await openSettings();
+  const group = screen.getByRole("group", { name: "When you hide the call" });
+  const boxes = within(group).getAllByRole("checkbox") as HTMLInputElement[];
+  expect(boxes.map((b) => b.checked)).toEqual([true, true, true, true, true]);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Pause the movie for everyone" }));
+  expect(JSON.parse(localStorage.getItem("watchsync.hide")!)).toEqual({ mic: true, cam: true, sound: true, share: true, pause: false });
+  localStorage.removeItem("watchsync.hide");
 });

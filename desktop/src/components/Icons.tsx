@@ -70,8 +70,33 @@ export const ArrowUpIcon = () => (
 
 export const GearIcon = () => (
   <svg {...base}>
-    <circle cx="8" cy="8" r="2.2" />
-    <path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7 3.6 3.6" />
+    <circle cx="8" cy="8" r="2" />
+    <path d="M6.75 3.47L6.93 1.79L9.07 1.79L9.25 3.47L10.32 3.91L11.64 2.86L13.14 4.36L12.09 5.68L12.53 6.75L14.21 6.93L14.21 9.07L12.53 9.25L12.09 10.32L13.14 11.64L11.64 13.14L10.32 12.09L9.25 12.53L9.07 14.21L6.93 14.21L6.75 12.53L5.68 12.09L4.36 13.14L2.86 11.64L3.91 10.32L3.47 9.25L1.79 9.07L1.79 6.93L3.47 6.75L3.91 5.68L2.86 4.36L4.36 2.86L5.68 3.91z" />
+  </svg>
+);
+
+/** A cross: dismiss. */
+export const CloseIcon = () => (
+  <svg {...base}>
+    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+  </svg>
+);
+
+const EYE = "M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8z";
+
+export const EyeIcon = () => (
+  <svg {...base}>
+    <path d={EYE} />
+    <circle cx="8" cy="8" r="1.9" />
+  </svg>
+);
+
+/** An eye struck through: hide. */
+export const EyeOffIcon = () => (
+  <svg {...base}>
+    <path d={EYE} />
+    <circle cx="8" cy="8" r="1.9" />
+    <path d="M2.5 2.5l11 11" />
   </svg>
 );
 

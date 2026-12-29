@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { Comfort, Crop, Snapshot, TrackKind } from "../api";
 import { formatTime, frameSize, movieTitle } from "../format";
 import { PauseIcon, PlayIcon, Skip10 } from "./Icons";
@@ -187,12 +187,16 @@ function Player({
 }) {
   const track = useRef<HTMLDivElement>(null);
   const ready = snap.player_open && snap.duration > 0;
-  const pct = ready ? Math.min(100, (snap.position / snap.duration) * 100) : 0;
+  /** Where the pointer is on the bar, and whether it's dragging. Everyone
+   * seeks once, on letting go. */
+  const [pointer, setPointer] = useState<{ at: number; dragging: boolean } | null>(null);
+  const dragging = ready && !!pointer?.dragging;
+  const position = dragging ? pointer!.at : snap.position;
+  const pct = ready ? Math.min(100, (position / snap.duration) * 100) : 0;
 
-  const seekFromClick = (e: React.MouseEvent) => {
-    if (!ready || !track.current) return;
-    const r = track.current.getBoundingClientRect();
-    onSeekTo(((e.clientX - r.left) / r.width) * snap.duration);
+  const timeAt = (e: React.PointerEvent) => {
+    const r = track.current!.getBoundingClientRect();
+    return r.width > 0 ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * snap.duration : 0;
   };
 
   return (
@@ -200,7 +204,19 @@ function Player({
       <div
         ref={track}
         className={`track ${ready ? "" : "disabled"}`}
-        onClick={seekFromClick}
+        onPointerDown={(e) => {
+          if (!ready || e.button !== 0) return;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          setPointer({ at: timeAt(e), dragging: true });
+        }}
+        onPointerMove={(e) => ready && setPointer({ at: timeAt(e), dragging })}
+        onPointerUp={(e) => {
+          if (!dragging) return;
+          onSeekTo(timeAt(e));
+          setPointer(null);
+        }}
+        onPointerCancel={() => setPointer(null)}
+        onPointerLeave={() => !dragging && setPointer(null)}
         role="slider"
         aria-label="Position"
         aria-valuemin={0}
@@ -208,10 +224,15 @@ function Player({
         aria-valuenow={Math.round(snap.position)}
       >
         <div className="track-fill" style={{ width: `${pct}%` }} />
-        <div className="track-knob" style={{ left: `${pct}%` }} />
+        <div className={`track-knob ${dragging ? "on" : ""}`} style={{ left: `${pct}%` }} />
+        {ready && pointer && (
+          <div className="track-time mono" style={{ left: `${(pointer.at / snap.duration) * 100}%` }}>
+            {formatTime(pointer.at)}
+          </div>
+        )}
       </div>
       <div className="times mono">
-        <span className="now">{formatTime(snap.position)}</span>
+        <span className="now">{formatTime(position)}</span>
         <span>{ready ? formatTime(snap.duration) : "--:--"}</span>
       </div>
       <div className="controls">

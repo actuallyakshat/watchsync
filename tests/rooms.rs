@@ -289,3 +289,14 @@ fn subtitle_size_is_the_same_for_everyone() {
     peers[1].send(UiCmd::SetSubScale { scale: 40.0 });
     assert!(eventually(Duration::from_secs(3), || socks.iter().all(|s| (sub_scale(s) - 3.0).abs() < 1e-6)));
 }
+
+#[test]
+fn pause_stops_the_movie_for_everyone_and_never_starts_it() {
+    let (mut peers, socks) = playing_room(&["Akshat", "Riya"]);
+    peers[1].send(UiCmd::Pause);
+    assert!(eventually(Duration::from_secs(5), || socks.iter().all(|s| paused(s))));
+    peers[1].wait("paused", 5, |s| !s.playing);
+    peers[1].send(UiCmd::Pause);
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(socks.iter().all(|s| paused(s)), "a second pause started the movie");
+}

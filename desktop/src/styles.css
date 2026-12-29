@@ -508,7 +508,8 @@ ul {
   transition: opacity 120ms var(--ease);
 }
 
-.track:hover .track-knob {
+.track:hover .track-knob,
+.track-knob.on {
   opacity: 1;
 }
 
@@ -873,8 +874,9 @@ ul {
 
 .setting-control.shortcuts {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
 }
 
 .setting-control.shortcuts label {
@@ -882,6 +884,18 @@ ul {
   align-items: center;
   gap: 6px;
   color: var(--muted);
+}
+
+.setting-control.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setting-control.checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .shortcut {
@@ -1338,6 +1352,10 @@ ul {
 /* The floating call window sits over a movie, so it's always dark,
    whatever the system appearance. Its own corners are drawn here: the
    window itself is transparent. */
+html.call-window {
+  color-scheme: dark;
+}
+
 html.call-window,
 html.call-window body,
 html.call-window #root {
@@ -2177,4 +2195,191 @@ html.call-window #root {
 .tile-name .tile-pinned svg,
 .tile.screen .tile-name svg {
   color: var(--call-ink);
+}
+
+/* ------------------------------------------------- seeking and pressing */
+
+/* The time under the pointer, above the bar. */
+.track-time {
+  position: absolute;
+  bottom: 100%;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.ghost,
+.primary,
+.chip,
+.skip {
+  transition:
+    background-color 120ms var(--ease),
+    border-color 120ms var(--ease),
+    color 120ms var(--ease),
+    transform 120ms var(--ease);
+}
+
+.ghost:active:not(:disabled),
+.primary:active:not(:disabled),
+.chip:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.skip:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+/* ------------------------------------------------ call window, refined */
+
+/* The page's focus ring is near black in light mode: invisible here. */
+.call :focus-visible {
+  outline-color: var(--call-ink);
+}
+
+.call-btn,
+.tile-btn,
+.chip-btn {
+  transition:
+    background-color 0.12s var(--ease),
+    color 0.12s var(--ease),
+    box-shadow 0.15s var(--ease),
+    transform 0.12s var(--ease);
+}
+
+.call-btn:active,
+.tile-btn:active,
+.chip-btn:active {
+  transform: scale(0.92);
+}
+
+.call-settings-done:active,
+.share-menu-cancel:active,
+.chip-stop:active {
+  transform: scale(0.97);
+}
+
+.call-controls {
+  border: 1px solid var(--call-line);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+}
+
+/* The smallest windows still fit every button. */
+@media (max-width: 350px) {
+  .call-controls {
+    gap: 2px;
+  }
+
+  .call-controls .call-btn {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* What opens over the call arrives from where it was asked for. */
+@keyframes from-below {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@keyframes menu-from-below {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.98);
+  }
+}
+
+@keyframes from-above {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.call-settings {
+  transform-origin: bottom center;
+  animation: from-below 0.16s var(--ease);
+}
+
+.share-menu {
+  transform-origin: bottom center;
+  animation: menu-from-below 0.16s var(--ease);
+}
+
+.call-error,
+.share-chip {
+  animation: from-above 0.18s var(--ease);
+}
+
+.tile video,
+.tile > .avatar,
+.corner {
+  animation: appear 0.2s var(--ease);
+}
+
+.tile > .avatar.talking {
+  animation: talk-pulse 1.2s var(--ease) infinite;
+}
+
+.corner {
+  max-width: 260px;
+}
+
+.tile-status {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--call-ink);
+  font-size: 11px;
+  pointer-events: none;
+  animation: appear 0.2s var(--ease);
+}
+
+.avatar.lost {
+  opacity: 0.45;
+}
+
+.call-hint.warn {
+  color: #ffc447;
+}
+
+.call-link {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.call-hint .call-link {
+  margin-left: 4px;
+}
+
+.call-error.warn .call-link {
+  align-self: center;
+}
+
+.call-setting.friend span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -7,10 +7,13 @@
 // window, and macOS's own picker opens to choose which. A friend's shared
 // screen takes the big spot (and brings the call up to show it).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { chooseShare, EMPTY, onCallExpand, onCallShortcut, onSignal, onSnapshot, outputIsSpeakers, send, type Snapshot } from "../api";
+import { bluetoothMics, chooseShare, EMPTY, onCallExpand, onCallShortcut, onSignal, onSnapshot, outputIsSpeakers, send, type Snapshot } from "../api";
+import { ALL_HIDE_ACTIONS, savedHideActions, type HideActions } from "../hideActions";
 import {
   CamIcon,
+  CloseIcon,
   CollapseIcon,
+  EyeOffIcon,
   ExpandIcon,
   GearIcon,
   GridIcon,
@@ -32,10 +35,11 @@ import { initial, Tile, type Person } from "./tiles";
 import { TooltipLayer, useTooltip } from "./tooltips";
 import { ICE_SERVERS, Mesh, type Kind, type Path, type Remote, type SignalData, type Size } from "./mesh";
 import { loadPrefs, savePrefs, type CallPrefs } from "./prefs";
-import { micConstraints, processMic, type MicChain, type MicSettings } from "./micChain";
-import { isTalking, pickSpeaker, track, type Talk } from "./speaker";
+import { micConstraints, processMic, wantsEchoCancellation, type MicChain, type MicSettings } from "./micChain";
+import { label, savedShortcuts } from "../shortcuts";
+import { DUCK_HOLD_MS, isSpeaking, isTalking, pickSpeaker, track, type Talk } from "./speaker";
 import { PILL_HEIGHT, pillWidth } from "./sizes";
-import { onResized, rememberPosition, restorePosition, setWindowSize, startResize } from "./win";
+import { onResized, rememberPosition, restorePosition, setWindowHidden, setWindowSize, startResize } from "./win";
 
 /** A shared screen: up to 1080p (sharp text) at up to 30 fps. */
 const SCREEN: MediaTrackConstraints = {
@@ -49,10 +53,14 @@ const REFUSED_MS = 600;
 const SCREEN_VIEW = { width: 640, height: 400 };
 /** Asks the speakers question this often while your mic is on. */
 const OUTPUT_CHECK_MS = 5000;
+/** A mic that lasted less than this isn't opened again by itself. */
+const MIC_RETRY_MS = 2000;
 
 type Mode = "pill" | "tiles";
 type ShareKind = "screen" | "window";
 
+/** Their connection broke and is being mended. */
+const lost = (p: Person) => p.remote?.state === "disconnected" || p.remote?.state === "failed";
 /** A tile's key: the person's id ("self" for you), ":screen" for a screen. */
 const keyOf = (p: Person, kind: TileKind) => tileKey(p.id || "self", kind);
 
@@ -64,7 +72,10 @@ export function CallApp() {
   const [mic, setMic] = useState(false);
   const [cam, setCam] = useState(false);
   const [selfStream, setSelfStream] = useState<MediaStream | null>(null);
-  const [talk, setTalk] = useState<Map<string, Talk>>(new Map());
+  /** Who's talking right now ("" is you). */
+  const [talkers, setTalkers] = useState<ReadonlySet<string>>(new Set());
+  /** A friend is talking: the movie is turned down. */
+  const [ducked, setDucked] = useState(false);
   const [speaker, setSpeaker] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -96,10 +107,22 @@ export function CallApp() {
   const micChain = useRef<MicChain | null>(null);
   /** Incremented per device change so an older in-flight capture is discarded. */
   const deviceGen = useRef<Record<Kind, number>>({ audio: 0, video: 0, screen: 0, screenAudio: 0 });
+  /** The mic on now was opened with echo cancellation (see wantsEchoCancellation). */
+  const micEcho = useRef(true);
+  /** The mic is being reopened for a speakers/headphones change. */
+  const reopeningMic = useRef(false);
   const talkRef = useRef(new Map<string, Talk>());
   const inRoom = snap.phase === "room" && snap.my_id !== "";
   const inRoomRef = useRef(inRoom);
   inRoomRef.current = inRoom;
+  /** Hidden in a hurry (Shift three times): nothing shown, whatever else
+   * happens in the call. */
+  const [hidden, setHidden] = useState(false);
+  const hiddenRef = useRef(false);
+  /** What hiding it did, as chosen in Settings at the time. */
+  const hideDid = useRef<HideActions>(ALL_HIDE_ACTIONS);
+  /** Friends whose camera you don't want to see in this room. */
+  const [unseen, setUnseen] = useState<ReadonlySet<string>>(new Set());
   const modeRef = useRef(mode);
   modeRef.current = mode;
   /** You shrank the call yourself in this room: cameras don't expand it. */
@@ -110,6 +133,11 @@ export function CallApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [onSpeakers, setOnSpeakers] = useState(false);
   const [speakersDismissed, setSpeakersDismissed] = useState(false);
+  /** Your mic is a Bluetooth headset's: everything sounds like a phone. */
+  const [headsetMic, setHeadsetMic] = useState(false);
+  const [headsetDismissed, setHeadsetDismissed] = useState(false);
+  /** ...and you picked it: suggest the Mac's. (It isn't used by default.) */
+  const headsetWarning = headsetMic && prefs.micId !== "" && !headsetDismissed;
 
   const setPrefs = useCallback((change: Partial<CallPrefs>) => {
     setPrefsState((p) => {
@@ -126,7 +154,10 @@ export function CallApp() {
     const un = [
       onSnapshot(setSnap),
       onSignal(({ from, data }) => void m.onSignal(from, data as SignalData)),
-      onCallExpand(() => setMode("tiles")),
+      onCallExpand(() => {
+        hideCallRef.current(false);
+        setMode("tiles");
+      }),
       rememberPosition(),
     ];
     void restorePosition(pillWidth(0));
@@ -149,7 +180,8 @@ export function CallApp() {
   // ----------------------------------------------------------- devices
   /** Turn the mic or camera on or off. `remember`: a choice, not a cleanup. */
   const setDevice = useCallback(
-    async (kind: Kind, on: boolean, remember: boolean) => {
+    async (kind: Kind, on: boolean, remember: boolean): Promise<boolean | undefined> => {
+      if (on && hiddenRef.current && (kind === "audio" ? hideDid.current.mic : hideDid.current.cam)) return;
       const gen = ++deviceGen.current[kind];
       const m = mesh.current!;
       const old = m.track(kind);
@@ -157,7 +189,8 @@ export function CallApp() {
       if (on && !old) {
         try {
           const p = prefsRef.current;
-          const stream = await capture(kind, kind === "audio" ? p.micId : p.camId, p.micInput);
+          const echo = kind === "audio" && wantsEchoCancellation(await outputIsSpeakers().catch(() => null));
+          const stream = await capture(kind, kind === "audio" ? p.micId : p.camId, p.micInput, echo);
           const captured = (kind === "audio" ? stream.getAudioTracks() : stream.getVideoTracks())[0] ?? null;
           const chain = kind === "audio" && captured ? await processMic(captured, p.micInput) : null;
           track = chain?.track ?? captured;
@@ -168,10 +201,20 @@ export function CallApp() {
             return;
           }
           if (captured && track) {
-            captured.onended = () => void setDevice(kind, false, false); // unplugged
+            const since = performance.now();
+            captured.onended = async () => {
+              // Unplugged, or a headset switched off. Go on with whichever
+              // mic is there now, rather than leave you muted unawares.
+              await setDevice(kind, false, false);
+              if (kind === "audio" && performance.now() - since > MIC_RETRY_MS) await setDevice(kind, true, false);
+            };
             if (kind === "audio") {
               rawMic.current = captured;
               micChain.current = chain;
+              micEcho.current = echo;
+              void bluetoothMics()
+                .then((names) => setHeadsetMic(!!captured.label && !!names?.some((n) => captured.label.startsWith(n))))
+                .catch(() => {});
               // If processing stops mid-call, send the plain mic until it's back.
               chain?.onRunning((running) => {
                 if (micChain.current !== chain || !rawMic.current) return;
@@ -202,6 +245,7 @@ export function CallApp() {
       const isOn = track !== null;
       if (kind === "audio") {
         setMic(isOn);
+        if (!isOn) setHeadsetMic(false);
         if (!isOn || localMeter.current === SILENT) {
           localMeter.current.close();
           const chain = micChain.current;
@@ -223,7 +267,7 @@ export function CallApp() {
     (micInput: MicSettings) => {
       setPrefs({ micInput });
       micChain.current?.set(micInput);
-      void rawMic.current?.applyConstraints?.(micConstraints(micInput)).catch(() => {});
+      void rawMic.current?.applyConstraints?.(micConstraints(micInput, micEcho.current)).catch(() => {});
     },
     [setPrefs],
   );
@@ -304,8 +348,8 @@ export function CallApp() {
         return;
       }
       if (!track) return;
-      if (!inRoomRef.current) {
-        track.stop(); // left the room while picking
+      if (!inRoomRef.current || (hiddenRef.current && hideDid.current.share)) {
+        track.stop(); // left the room, or hid the call, while picking
         return;
       }
       // Sharp text over smooth motion.
@@ -356,13 +400,50 @@ export function CallApp() {
     [mic, cam, setDevice, snap.player_open],
   );
 
-  // On speakers with the mic on, friends hear the movie twice: say so.
+  /** Hide the call (or bring it back): the window empties, and whatever's
+   * chosen in Settings happens too. The mic comes back as you had it. The
+   * camera, the share and the movie wait for you to start them again. */
+  const hideCall = useCallback(
+    (hide: boolean) => {
+      if (hide === hiddenRef.current || (hide && !inRoomRef.current)) return;
+      if (hide) hideDid.current = savedHideActions();
+      const did = hideDid.current;
+      hiddenRef.current = hide;
+      setHidden(hide);
+      if (hide) {
+        setShareMenu(false);
+        setSettingsOpen(false);
+        if (did.mic) void setDevice("audio", false, false);
+        if (did.cam) void setDevice("video", false, false);
+        if (did.share) stopShare(false);
+        if (did.pause) void send({ type: "pause" });
+      } else if (did.mic && prefsRef.current.mic) void setDevice("audio", true, false);
+    },
+    [setDevice, stopShare],
+  );
+  const hideCallRef = useRef(hideCall);
+  hideCallRef.current = hideCall;
+
+  // On speakers with the mic on, friends hear the movie twice: say so. And
+  // when sound moves between speakers and headphones, reopen the mic with
+  // echo cancellation on or off to match (it can't change on an open mic).
   useEffect(() => {
     if (!inRoom || !mic) return setOnSpeakers(false);
     let live = true;
     const poll = () =>
       void outputIsSpeakers()
-        .then((s) => live && setOnSpeakers(s === true))
+        .then(async (s) => {
+          if (!live) return;
+          setOnSpeakers(s === true);
+          if (wantsEchoCancellation(s) === micEcho.current || reopeningMic.current || !mesh.current!.track("audio")) return;
+          reopeningMic.current = true;
+          try {
+            await setDevice("audio", false, false);
+            await setDevice("audio", true, false);
+          } finally {
+            reopeningMic.current = false;
+          }
+        })
         .catch(() => {});
     poll();
     const timer = setInterval(poll, OUTPUT_CHECK_MS);
@@ -370,13 +451,16 @@ export function CallApp() {
       live = false;
       clearInterval(timer);
     };
-  }, [inRoom, mic]);
+  }, [inRoom, mic, setDevice]);
 
   // ⌥⌘M / ⌥⌘V (or whatever's set) from any app.
   const toggleRef = useRef(toggle);
   toggleRef.current = toggle;
   useEffect(() => {
-    const un = onCallShortcut((action) => void toggleRef.current(action === "mic" ? "audio" : "video"));
+    const un = onCallShortcut((action) => {
+      if (action === "hide") hideCallRef.current(!hiddenRef.current);
+      else void toggleRef.current(action === "mic" ? "audio" : "video");
+    });
     return () => void un.then((f) => f());
   }, []);
 
@@ -402,6 +486,10 @@ export function CallApp() {
       setBlocked(false);
       setSettingsOpen(false);
       setSpeakersDismissed(false);
+      setHeadsetDismissed(false);
+      hiddenRef.current = false;
+      setHidden(false);
+      setUnseen(new Set());
     }
   }, [inRoom, setDevice, stopShare]);
 
@@ -452,10 +540,25 @@ export function CallApp() {
     [snap.peers, snap.my_id, byId],
   );
   const ids = people.map((p) => p.id).join(",");
+  /** Their camera is on, and you haven't hidden it. */
+  const seen = (p: Person) => p.cam && !unseen.has(p.id);
+  const toggleSeen = (id: string) =>
+    setUnseen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  /** Friends you can hear: only they turn the movie down. */
+  const audible = people.filter((p) => prefs.voices * (prefs.volumes[p.name] ?? 1) > 0).map((p) => p.id);
+  const duckFor = useRef<string[]>([]);
+  /** Hidden, and friends aren't to be heard meanwhile. */
+  const silenced = hidden && hideDid.current.sound;
+  duckFor.current = prefs.duck && !silenced ? audible : [];
 
   // Who's talking, from WebRTC's audio levels (and a meter on our own mic).
   useEffect(() => {
     if (!inRoom) return;
+    let spoke = -Infinity;
     const timer = setInterval(() => {
       const now = performance.now();
       const levels = new Map<string, number>();
@@ -466,19 +569,36 @@ export function CallApp() {
       levels.set("", localMeter.current.level());
       const next = track(talkRef.current, levels, now);
       talkRef.current = next;
-      setTalk(next);
+      // Only when it changes: this runs all through the movie.
+      const talking = [...next.keys()].filter((id) => isTalking(next, id, now));
+      setTalkers((was) => (was.size === talking.length && talking.every((id) => was.has(id)) ? was : new Set(talking)));
+      if (isSpeaking(next, duckFor.current, now)) spoke = now;
+      setDucked(duckFor.current.length > 0 && now - spoke < DUCK_HOLD_MS);
       setSpeaker((cur) => pickSpeaker(cur, ids.split(",").filter(Boolean), next, now));
     }, 150);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      setDucked(false);
+    };
   }, [inRoom, ids]);
 
-  // ------------------------------------------------------------ window
+  // Nothing to say until the first time: the movie starts at full volume.
+  const wasDucked = useRef(false);
   useEffect(() => {
-    if (mode === "tiles") void setWindowSize(prefs.size.width, prefs.size.height);
-    else void setWindowSize(pillWidth(people.length) + (onSpeakers && !speakersDismissed ? 34 : 0), PILL_HEIGHT);
+    if (ducked === wasDucked.current) return;
+    wasDucked.current = ducked;
+    void send({ type: "duck", on: ducked });
+  }, [ducked]);
+
+  // ------------------------------------------------------------ window
+  useEffect(() => void setWindowHidden(hidden), [hidden]);
+  useEffect(() => {
+    if (hidden) void setWindowSize(pillWidth(0), PILL_HEIGHT);
+    else if (mode === "tiles") void setWindowSize(prefs.size.width, prefs.size.height);
+    else void setWindowSize(pillWidth(people.length) + ((onSpeakers && !speakersDismissed) || headsetWarning ? 34 : 0), PILL_HEIGHT);
     // The saved size only matters when expanding; resizes save it below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, people.length, onSpeakers, speakersDismissed]);
+  }, [mode, hidden, people.length, onSpeakers, speakersDismissed, headsetWarning]);
 
   useEffect(() => {
     const un = onResized((width, height) => {
@@ -492,7 +612,7 @@ export function CallApp() {
 
   // A friend's camera coming on brings their video up (unless you shrank
   // the call yourself); so does going fullscreen with a camera on.
-  const remoteCams = people.filter((p) => p.cam).length;
+  const remoteCams = people.filter(seen).length;
   // A friend starting to share always brings it up, big enough to read.
   const sharers = people.filter((p) => p.screen).map((p) => p.id);
   const sharerIds = sharers.join(",");
@@ -561,8 +681,7 @@ export function CallApp() {
     setBlocked(false);
   };
 
-  const now = performance.now();
-  const talking = (id: string) => isTalking(talk, id, now);
+  const talking = (id: string) => talkers.has(id);
   // Everyone connected is heard, even someone briefly missing from the room
   // list while their connection to the host blinks.
   const names = new Map(snap.peers.map((p) => [p.id, p.name]));
@@ -580,15 +699,17 @@ export function CallApp() {
         audios={audios.current}
         onBlocked={onBlocked}
         volume={prefs.voices * volumeOf(lastNames.current.get(r.id))}
+        muted={silenced}
         sinkId={prefs.speakerId}
       />
       {/* Their shared screen's sound (silent unless they share it). */}
       <RemoteAudio
         stream={r.screen}
-        version={r.version}
+        version={r.screenVersion}
         audios={audios.current}
         onBlocked={onBlocked}
         volume={shareVolumeOf(lastNames.current.get(r.id))}
+        muted={silenced}
         sinkId={prefs.speakerId}
       />
     </span>
@@ -607,6 +728,16 @@ export function CallApp() {
   }, []);
 
   if (!inRoom) return <div className="call" />;
+
+  // (The second child keeps `sound` where it is in the other views, so
+  // hiding the call doesn't recreate its players.)
+  if (hidden)
+    return (
+      <div className="call">
+        {sound}
+        {null}
+      </div>
+    );
 
   if (mode === "pill") {
     return (
@@ -629,8 +760,8 @@ export function CallApp() {
               {people.slice(0, 4).map((p) => (
                 <span
                   key={p.id}
-                  className={`avatar small ${talking(p.id) ? "talking" : ""} ${p.cam || p.screen ? "has-cam" : ""}`}
-                  data-tip={p.screen ? `${p.name} is sharing their screen` : p.cam ? `${p.name}, camera on` : p.name}
+                  className={`avatar small ${talking(p.id) ? "talking" : ""} ${seen(p) || p.screen ? "has-cam" : ""} ${lost(p) ? "lost" : ""}`}
+                  data-tip={lost(p) ? `${p.name}: reconnecting…` : p.screen ? `${p.name} is sharing their screen` : seen(p) ? `${p.name}, camera on` : p.name}
                   aria-label={p.name}
                   data-tauri-drag-region
                 >
@@ -646,6 +777,16 @@ export function CallApp() {
             onClick={() => setMode("tiles")}
             aria-label="You're on speakers"
             data-tip="On speakers, friends hear the movie twice. Use headphones."
+          >
+            <HeadphonesIcon />
+          </button>
+        )}
+        {headsetWarning && !speakersWarning && (
+          <button
+            className="call-btn warn"
+            onClick={() => setMode("tiles")}
+            aria-label="Your headset's mic is in use"
+            data-tip="Your headset's mic makes the movie sound like a phone call"
           >
             <HeadphonesIcon />
           </button>
@@ -673,6 +814,8 @@ export function CallApp() {
   }
 
   // ------------------------------------------------------------- tiles
+  const { hide } = savedShortcuts();
+  const hideKey = hide && label(hide);
   const self: Person = { id: "", name: snap.name || "You", cam, mic, screen: sharing, remote: null };
   interface Shown {
     ref: TileRef;
@@ -702,16 +845,18 @@ export function CallApp() {
         person={p}
         kind={ref.kind}
         stream={screen ? (mine ? shareStream : (p.remote?.screen ?? null)) : mine ? selfStream : (p.remote?.stream ?? null)}
-        version={p.remote?.version ?? 0}
+        version={screen ? (p.remote?.screenVersion ?? 0) : (p.remote?.version ?? 0)}
         talking={!screen && (mine ? mic && talking("") : talking(p.id))}
         mirrored={mine && !screen}
+        unseen={!mine && !screen && unseen.has(p.id)}
+        onSeen={!mine && !screen && (p.cam || unseen.has(p.id)) ? () => toggleSeen(p.id) : undefined}
         relayed={!mine && !screen && paths.get(p.id) === "relay"}
         pinned={pinned === ref.key}
         onPin={() => togglePin(ref.key)}
         onPick={where === "stage" ? undefined : () => pin(ref.key)}
         volume={mine ? undefined : screen ? shareVolumeOf(p.name) : volumeOf(p.name)}
         onVolume={mine ? undefined : screen ? (v) => setShareVolume(p.name, v) : (v) => setVolume(p.name, v)}
-        onSize={!mine && !screen ? onSize : undefined}
+        onSize={!mine && !screen && !unseen.has(p.id) ? onSize : undefined}
         style={style}
       />
     );
@@ -723,11 +868,13 @@ export function CallApp() {
   if (stage) {
     const hideSelfCam = (t: Shown) => t.ref.self && t.ref.kind === "cam" && prefs.hideSelf;
     const others = all.filter((t) => t !== stage && !hideSelfCam(t));
-    const side = filmstripSide(box);
+    // Just the two of you: them, whole, with you in the corner.
+    const duo = people.length === 1 && !all.some((t) => t.ref.kind === "screen");
+    const side = duo ? null : filmstripSide(box);
     // No room for a filmstrip: one small tile in the corner, the most
     // useful one. Watching a screen: the face of whoever's talking (or the
     // one sharing). Watching a face: the shared screen. Else yourself.
-    const camOn = (t: Shown) => t.ref.kind === "cam" && !t.ref.self && t.person.cam;
+    const camOn = (t: Shown) => t.ref.kind === "cam" && !t.ref.self && seen(t.person);
     const corner = side
       ? undefined
       : stage.ref.kind === "screen"
@@ -735,7 +882,9 @@ export function CallApp() {
           others.find((t) => camOn(t) && keyOf(t.person, "screen") === stage.ref.key) ??
           others.find(camOn) ??
           others.find((t) => t.ref.self && t.ref.kind === "cam" && cam))
-        : (others.find((t) => t.ref.kind === "screen" && !t.ref.self) ?? others.find((t) => t.ref.self && t.ref.kind === "cam" && cam));
+        : (others.find((t) => t.ref.kind === "screen" && !t.ref.self) ??
+          (stage.ref.self ? others.find((t) => t.ref.kind === "cam") : undefined) ??
+          others.find((t) => t.ref.self && t.ref.kind === "cam" && cam));
     body = (
       <div className={`spotlight ${side ? `strip-${side}` : ""}`} data-tauri-drag-region>
         <div className="stage" data-tauri-drag-region>
@@ -775,7 +924,7 @@ export function CallApp() {
         {body}
       </div>
 
-      {sharing && !error && !speakersWarning && (
+      {sharing && !error && !speakersWarning && !headsetWarning && (
         <div className="share-chip" role="status">
           <span className="rec-dot" aria-hidden="true" />
           <span className="share-chip-text">{shareKind === "window" ? "You're sharing a window" : "You're sharing your screen"}</span>
@@ -824,7 +973,7 @@ export function CallApp() {
         <div className="call-error" role="alert">
           <span>{error}</span>
           <button className="call-btn" onClick={() => setError(null)} aria-label="Dismiss" data-tip="Dismiss">
-            ×
+            <CloseIcon />
           </button>
         </div>
       )}
@@ -833,7 +982,19 @@ export function CallApp() {
           <HeadphonesIcon />
           <span>You're on speakers, so friends hear the movie through your mic. Use headphones.</span>
           <button className="call-btn" onClick={() => setSpeakersDismissed(true)} aria-label="Dismiss" data-tip="Dismiss">
-            ×
+            <CloseIcon />
+          </button>
+        </div>
+      )}
+      {headsetWarning && !speakersWarning && !error && (
+        <div className="call-error warn" role="status">
+          <HeadphonesIcon />
+          <span>Your headset's mic makes the movie sound like a phone call.</span>
+          <button className="call-link" onClick={() => void chooseDevice("audio", "")}>
+            Use the Mac's mic
+          </button>
+          <button className="call-btn" onClick={() => setHeadsetDismissed(true)} aria-label="Dismiss" data-tip="Dismiss">
+            <CloseIcon />
           </button>
         </div>
       )}
@@ -843,6 +1004,10 @@ export function CallApp() {
           onVoices={(voices) => setPrefs({ voices })}
           onDevice={(kind, id) => void chooseDevice(kind, id)}
           onSpeaker={(speakerId) => setPrefs({ speakerId })}
+          headsetMic={headsetMic}
+          onDuck={(duck) => setPrefs({ duck })}
+          friends={people.map((p) => ({ id: p.id, name: p.name, volume: volumeOf(p.name) }))}
+          onVolume={setVolume}
           onForceRelay={(forceRelay) => setPrefs({ forceRelay })}
           onMicInput={setMicInput}
           micMeter={() => {
@@ -901,6 +1066,14 @@ export function CallApp() {
           data-tip="Settings: camera, mic and sound"
         >
           <GearIcon />
+        </button>
+        <button
+          className="call-btn"
+          onClick={() => hideCall(true)}
+          aria-label="Hide the call"
+          data-tip={`Hide the call, and do what you chose in WatchSync's settings. ${hideKey ? `${hideKey} brings it back` : "“Show call” in WatchSync brings it back"}`}
+        >
+          <EyeOffIcon />
         </button>
         <button
           className="call-btn"

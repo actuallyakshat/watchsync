@@ -47,11 +47,25 @@ Both also install WatchSync's helper apps, mpv (the video player) and croc
     them (up to 1080p30), and none while the call is shrunk.
   - **Your own mix**: a Voices volume and one per friend; pick your camera
     and mic in the call window's settings.
+  - **Hide it at once**: press Shift three times quickly and the call clears
+    off your screen. Your mic, your camera, friends' sound and your screen
+    share go off and the movie pauses, each of which you can untick in
+    Settings. Do it again to bring the call back. Typing doesn't set it off,
+    and you can pick other keys or turn it off.
+  - **Per friend**: hide one friend's video just for you, and it stops
+    downloading too.
+  - **The movie dips while friends talk**, and comes back after (turn it off
+    in call settings).
   - **Clean mic out of the box**: a voice gate keeps typing, mouse clicks
     and room noise out (it follows your room, no setting needed), on top of
     the system's echo cancellation and noise suppression. Call settings show
     a live meter, and let you turn it off, set sensitivity by hand, and
     change your input volume.
+  - **Noise removal while you talk** (RNNoise, on your Mac) takes fans and
+    room noise out from under your voice.
+  - **Bluetooth headsets**: a headset's own mic can drop everything you hear
+    to phone-call sound. With the microphone on System default, the call
+    uses your Mac's mic instead.
   - **Headphones**: on speakers with your mic on, it asks for headphones,
     since friends would hear the movie twice.
   - **Gets through**: if two Macs can't connect directly, the call relays
@@ -144,9 +158,9 @@ drift recovery, a shared 2.39:1 crop and a late joiner.
 | `src/find.rs` | Spotlight lookup for matching local movie files |
 | `src/fingerprint.rs` | Quick file identity check (size + first/last 4 MB SHA-256 prefix) |
 | `src/share.rs` | Sending movies (directly over iroh, or with croc), keeping the Mac awake |
-| `desktop/src-tauri` | The macOS app: engine bridge (`lib.rs`), global hotkeys (`hotkeys.rs`), speaker detection (`output.rs`), screen picker (`screen.rs`), and system audio capture (`share_sound.rs`/`.m`) |
+| `desktop/src-tauri` | The macOS app: engine bridge (`lib.rs`), global hotkeys (`hotkeys.rs`, `triple_shift.rs`), speaker detection (`output.rs`), screen picker (`screen.rs`), and system audio capture (`share_sound.rs`/`.m`) |
 | `desktop/src` | The main UI (React), styled with Tars's design tokens |
-| `desktop/src/call` | The floating call window: WebRTC mesh (`mesh.ts`, `link.ts`, `media.ts`), UI (`CallApp.tsx`, `CallSettings.tsx`, `callMedia.tsx`, `tiles.tsx`), mic chain/worklets, and layout |
+| `desktop/src/call` | The floating call window: WebRTC mesh (`mesh.ts`, `link.ts`, `media.ts`), UI (`CallApp.tsx`, `CallSettings.tsx`, `callMedia.tsx`, `tiles.tsx`), mic chain/worklets (`micChain.ts`, `denoise.ts`), and layout |
 | `docs/join` | The invite-link page (GitHub Pages) that opens the app |
 
 ## Known limits
