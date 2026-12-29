@@ -77,21 +77,25 @@ export function loadPrefs(): CallPrefs {
 }
 
 export function savePrefs(p: CallPrefs) {
-  localStorage.setItem(CALL_KEY, JSON.stringify(p));
+  try {
+    localStorage.setItem(CALL_KEY, JSON.stringify(p));
+  } catch {
+    // Storage full or unavailable.
+  }
 }
 
 function micSettings(m: unknown): MicSettings {
   if (!m || typeof m !== "object") return DEFAULT_MIC;
   const o = m as Record<string, unknown>;
-  const bool = (k: keyof MicSettings) => (typeof o[k] === "boolean" ? (o[k] as boolean) : (DEFAULT_MIC[k] as boolean));
-  const num = (k: keyof MicSettings, lo: number, hi: number) =>
-    typeof o[k] === "number" && Number.isFinite(o[k]) ? clamp(o[k] as number, lo, hi) : (DEFAULT_MIC[k] as number);
+  const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
+  const num = (v: unknown, fallback: number, lo: number, hi: number) =>
+    typeof v === "number" && Number.isFinite(v) ? clamp(v, lo, hi) : fallback;
   return {
-    suppress: bool("suppress"),
-    auto: bool("auto"),
-    thresholdDb: num("thresholdDb", -80, -10),
-    volume: num("volume", 0, 2),
-    autoGain: bool("autoGain"),
+    suppress: bool(o.suppress, DEFAULT_MIC.suppress),
+    auto: bool(o.auto, DEFAULT_MIC.auto),
+    thresholdDb: num(o.thresholdDb, DEFAULT_MIC.thresholdDb, -80, -10),
+    volume: num(o.volume, DEFAULT_MIC.volume, 0, 2),
+    autoGain: bool(o.autoGain, DEFAULT_MIC.autoGain),
   };
 }
 

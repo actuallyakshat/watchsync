@@ -18,7 +18,11 @@ export function cleanName(raw: string): string | null {
 }
 
 export function saveName(name: string) {
-  localStorage.setItem(NAME_KEY, name);
+  try {
+    localStorage.setItem(NAME_KEY, name);
+  } catch {
+    // Storage full or unavailable.
+  }
 }
 
 export const COMFORT_KEY = "watchsync.comfort";
@@ -33,5 +37,9 @@ export function savedComfort(): Comfort | null {
 }
 
 export function saveComfort(c: Comfort) {
-  localStorage.setItem(COMFORT_KEY, JSON.stringify(c));
+  try {
+    localStorage.setItem(COMFORT_KEY, JSON.stringify(c));
+  } catch {
+    // Storage full or unavailable.
+  }
 }

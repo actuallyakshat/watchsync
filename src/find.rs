@@ -35,12 +35,13 @@ pub fn describe_folder(path: &Path) -> String {
         Some(rel) => rel.to_path_buf(),
         None => dir.to_path_buf(),
     };
-    shown
+    let joined = shown
         .components()
         .filter_map(|c| c.as_os_str().to_str())
         .filter(|c| *c != "/")
         .collect::<Vec<_>>()
-        .join(" › ")
+        .join(" › ");
+    if joined.is_empty() { "/".into() } else { joined }
 }
 
 #[cfg(test)]
@@ -59,5 +60,6 @@ mod tests {
         let p = PathBuf::from(format!("{home}/Downloads/Movies/x.mkv"));
         assert_eq!(describe_folder(&p), "Downloads › Movies");
         assert_eq!(describe_folder(Path::new("/Volumes/SSD/Films/x.mkv")), "Volumes › SSD › Films");
+        assert_eq!(describe_folder(Path::new("/x.mkv")), "/");
     }
 }

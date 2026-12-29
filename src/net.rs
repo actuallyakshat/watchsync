@@ -484,18 +484,18 @@ fn spawn_writer(mut send: iroh::endpoint::SendStream) -> mpsc::UnboundedSender<M
     let (tx, mut rx) = mpsc::unbounded_channel::<Msg>();
     tokio::spawn(async move {
         loop {
-            let line = match tokio::time::timeout(KEEPALIVE, rx.recv()).await {
+            let sent = match tokio::time::timeout(KEEPALIVE, rx.recv()).await {
                 Ok(Some(msg)) => {
                     let Ok(mut line) = serde_json::to_vec(&msg) else {
                         continue;
                     };
                     line.push(b'\n');
-                    line
+                    send.write_all(&line).await
                 }
                 Ok(None) => break, // the engine let go of this connection
-                Err(_) => b"\n".to_vec(),
+                Err(_) => send.write_all(b"\n").await,
             };
-            if send.write_all(&line).await.is_err() {
+            if sent.is_err() {
                 break;
             }
         }
@@ -567,6 +567,8 @@ pub fn id_of(endpoint: &Endpoint) -> String {
 }
 
 /// Accept guests on `endpoint` right away (a host that never hands over).
+/// Incoming `ALPN_RELAY` and `ALPN_FILE` connections are dropped immediately;
+/// use [`listen`] if the host also handles call relays or direct file sends.
 pub fn serve(endpoint: Endpoint, events: mpsc::UnboundedSender<NetEvent>) {
     let (relay, _) = mpsc::unbounded_channel();
     listen(endpoint, events, Arc::new(AtomicBool::new(true)), relay);
@@ -601,7 +603,8 @@ pub fn listen(
                     conn.close(0u32.into(), b"not hosting");
                     return;
                 }
-                let Ok((send, recv)) = conn.accept_bi().await else {
+                let Ok(Ok((send, recv))) = tokio::time::timeout(Duration::from_secs(15), conn.accept_bi()).await else {
+                    conn.close(0u32.into(), b"no stream");
                     return;
                 };
                 // Register the peer *before* reading, so its Hello can't

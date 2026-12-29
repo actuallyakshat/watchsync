@@ -22,6 +22,7 @@ export function useUpdater() {
   const [state, setState] = useState<UpdateState>({ kind: "idle" });
   const update = useRef<Update | null>(null);
   const busy = useRef(false);
+  const latestTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   /** Look for an update. `manual` checks report their result; automatic ones stay quiet. */
   const look = useCallback(async (manual: boolean) => {
@@ -34,7 +35,8 @@ export function useUpdater() {
       if (u) setState({ kind: "available", version: u.version });
       else if (manual) {
         setState({ kind: "latest" });
-        setTimeout(() => setState((s) => (s.kind === "latest" ? { kind: "idle" } : s)), LATEST_NOTE_MS);
+        clearTimeout(latestTimer.current);
+        latestTimer.current = setTimeout(() => setState((s) => (s.kind === "latest" ? { kind: "idle" } : s)), LATEST_NOTE_MS);
       }
     } catch {
       // Offline, or GitHub unreachable. Automatic checks just try again later.
@@ -57,6 +59,7 @@ export function useUpdater() {
     };
     window.addEventListener("focus", onFocus);
     return () => {
+      clearTimeout(latestTimer.current);
       clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };

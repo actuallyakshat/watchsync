@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cleanName, MAX_NAME } from "../name";
 import type { PlayerSetup } from "../api";
 import type { UpdateState } from "../update";
 import { CheckIcon } from "./Icons";
 import { DEFAULT_SHORTCUTS, fromEvent, label, type Shortcuts } from "../shortcuts";
+import { useInstallAction } from "../useInstallAction";
 
 interface Props {
   name: string;
@@ -34,8 +35,10 @@ export function Settings({ name, version, update, onRename, onCheck, onUpdate, s
 function NameSection({ name, onRename }: { name: string; onRename: (name: string) => void }) {
   const [draft, setDraft] = useState(name);
   const [saved, setSaved] = useState(false);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Follow the engine's name until the person starts typing.
   useEffect(() => setDraft(name), [name]);
+  useEffect(() => () => clearTimeout(savedTimer.current), []);
 
   const clean = cleanName(draft);
   const changed = clean !== null && clean !== name;
@@ -45,7 +48,8 @@ function NameSection({ name, onRename }: { name: string; onRename: (name: string
     if (!clean || !changed) return;
     onRename(clean);
     setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    clearTimeout(savedTimer.current);
+    savedTimer.current = setTimeout(() => setSaved(false), 2000);
   };
 
   return (
@@ -160,21 +164,8 @@ function UpdatesSection({
 
 /** mpv and croc, which WatchSync uses under the hood. */
 function HelpersSection({ setup, onInstall }: { setup: PlayerSetup; onInstall: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run: install } = useInstallAction(onInstall);
   const missing = [!setup.installed && "mpv", !setup.croc && "croc"].filter(Boolean) as string[];
-
-  const install = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await onInstall();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <section className="setting" aria-labelledby="helpers-head">

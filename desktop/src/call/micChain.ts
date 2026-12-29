@@ -122,6 +122,7 @@ export async function processMic(raw: MediaStreamTrack, settings: MicSettings): 
         closed = true;
         clearTimeout(fallback);
         context.onstatechange = null;
+        gate.port.onmessage = null;
         track.stop();
         source.disconnect();
         void context.close().catch(() => {});

@@ -24,6 +24,8 @@ import {
   StopShareIcon,
   VolumeIcon,
 } from "../components/Icons";
+import { capture, deviceError, meter, RemoteAudio, SILENT, type Meter } from "./callMedia";
+import { CallSettings } from "./CallSettings";
 import { filmstripSide, gridFit, GAP, pickStage, tileKey, type Box, type TileKind, type TileRef } from "./layout";
 import { shareSoundAvailable, startShareSound, type SharedSound } from "./shareSound";
 import { initial, Tile, type Person } from "./tiles";
@@ -35,11 +37,6 @@ import { isTalking, pickSpeaker, track, type Talk } from "./speaker";
 import { PILL_HEIGHT, pillWidth } from "./sizes";
 import { onResized, rememberPosition, restorePosition, setWindowSize, startResize } from "./win";
 
-const VIDEO: MediaTrackConstraints = {
-  width: { ideal: 1920 },
-  height: { ideal: 1080 },
-  frameRate: { ideal: 30, max: 30 },
-};
 /** A shared screen: up to 1080p (sharp text) at up to 30 fps. */
 const SCREEN: MediaTrackConstraints = {
   width: { max: 1920 },
@@ -52,8 +49,6 @@ const REFUSED_MS = 600;
 const SCREEN_VIEW = { width: 640, height: 400 };
 /** Asks the speakers question this often while your mic is on. */
 const OUTPUT_CHECK_MS = 5000;
-/** Choosing where call sound plays needs setSinkId, which WebKit may lack. */
-const CAN_PICK_SPEAKER = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 
 type Mode = "pill" | "tiles";
 type ShareKind = "screen" | "window";
@@ -99,6 +94,8 @@ export function CallApp() {
   /** The mic as captured, and what cleans it up before it's sent. */
   const rawMic = useRef<MediaStreamTrack | null>(null);
   const micChain = useRef<MicChain | null>(null);
+  /** Incremented per device change so an older in-flight capture is discarded. */
+  const deviceGen = useRef<Record<Kind, number>>({ audio: 0, video: 0, screen: 0, screenAudio: 0 });
   const talkRef = useRef(new Map<string, Talk>());
   const inRoom = snap.phase === "room" && snap.my_id !== "";
   const inRoomRef = useRef(inRoom);
@@ -117,6 +114,7 @@ export function CallApp() {
   const setPrefs = useCallback((change: Partial<CallPrefs>) => {
     setPrefsState((p) => {
       const next = { ...p, ...change };
+      prefsRef.current = next;
       savePrefs(next);
       return next;
     });
@@ -136,6 +134,13 @@ export function CallApp() {
     return () => {
       m.close();
       sharedSound.current?.stop();
+      micChain.current?.close();
+      micChain.current = null;
+      if (rawMic.current) rawMic.current.onended = null;
+      rawMic.current?.stop();
+      rawMic.current = null;
+      localMeter.current.close();
+      localMeter.current = SILENT;
       for (const k of ["audio", "video", "screen"] as Kind[]) m.track(k)?.stop();
       for (const u of un) void u.then((f) => f());
     };
@@ -145,6 +150,7 @@ export function CallApp() {
   /** Turn the mic or camera on or off. `remember`: a choice, not a cleanup. */
   const setDevice = useCallback(
     async (kind: Kind, on: boolean, remember: boolean) => {
+      const gen = ++deviceGen.current[kind];
       const m = mesh.current!;
       const old = m.track(kind);
       let track: MediaStreamTrack | null = old;
@@ -155,8 +161,8 @@ export function CallApp() {
           const captured = (kind === "audio" ? stream.getAudioTracks() : stream.getVideoTracks())[0] ?? null;
           const chain = kind === "audio" && captured ? await processMic(captured, p.micInput) : null;
           track = chain?.track ?? captured;
-          if (!inRoomRef.current || m.track(kind)) {
-            // Left the room (or turned on twice) while asking.
+          if (!inRoomRef.current || deviceGen.current[kind] !== gen || m.track(kind)) {
+            // Left the room, turned it off, or started another capture while waiting.
             chain?.close();
             captured?.stop();
             return;
@@ -216,7 +222,6 @@ export function CallApp() {
   const setMicInput = useCallback(
     (micInput: MicSettings) => {
       setPrefs({ micInput });
-      prefsRef.current = { ...prefsRef.current, micInput };
       micChain.current?.set(micInput);
       void rawMic.current?.applyConstraints?.(micConstraints(micInput)).catch(() => {});
     },
@@ -227,7 +232,6 @@ export function CallApp() {
   const chooseDevice = useCallback(
     async (kind: Kind, id: string) => {
       setPrefs(kind === "audio" ? { micId: id } : { camId: id });
-      prefsRef.current = { ...prefsRef.current, ...(kind === "audio" ? { micId: id } : { camId: id }) };
       if (mesh.current!.track(kind)) {
         await setDevice(kind, false, false);
         await setDevice(kind, true, false);
@@ -382,7 +386,7 @@ export function CallApp() {
   useEffect(() => {
     const m = mesh.current!;
     if (inRoom) {
-      if (loadPrefs().mic) void setDevice("audio", true, false);
+      if (prefsRef.current.mic) void setDevice("audio", true, false);
     } else {
       m.close();
       void setDevice("audio", false, false);
@@ -391,6 +395,8 @@ export function CallApp() {
       setShareMenu(false);
       setMode("pill");
       shrunk.current = false;
+      before.current = { fullscreen: false, cams: 0, sharers: [] };
+      lastNames.current.clear();
       setPinned(null);
       setError(null);
       setBlocked(false);
@@ -505,7 +511,6 @@ export function CallApp() {
       if (width < SCREEN_VIEW.width || height < SCREEN_VIEW.height) {
         const size = { width: Math.max(width, SCREEN_VIEW.width), height: Math.max(height, SCREEN_VIEW.height) };
         // Saved, so expanding from the strip uses it; set now if already expanded.
-        prefsRef.current = { ...prefsRef.current, size };
         setPrefs({ size });
         void setWindowSize(size.width, size.height);
       }
@@ -549,7 +554,7 @@ export function CallApp() {
   }, []);
   useEffect(() => {
     for (const r of remotes) if (!shownAt.current.has(r.id)) mesh.current!.setWanted(r.id, { w: 0, h: 0 });
-  });
+  }, [remotes]);
   const hearCall = () => {
     // Inside the click, so WebKit counts it as permission to play sound.
     for (const a of audios.current) void a.play().catch(() => {});
@@ -846,7 +851,7 @@ export function CallApp() {
             if (!c || !c.running()) return "unprocessed";
             return { level: c.level(), open: c.open(), thresholdDb: c.thresholdDb() };
           }}
-          paths={people.map((p) => ({ name: p.name, path: paths.get(p.id) ?? null, iroh: p.iroh ?? null }))}
+          paths={people.map((p) => ({ id: p.id, name: p.name, path: paths.get(p.id) ?? null, iroh: p.iroh ?? null }))}
           relayAvailable={!!turn}
           onClose={() => setSettingsOpen(false)}
         />
@@ -962,289 +967,5 @@ function ShareButton({ sharing, open, onClick }: { sharing: boolean; open?: bool
     >
       {sharing ? <StopShareIcon /> : <ShareScreenIcon />}
     </button>
-  );
-}
-
-/** Plays one person's voice, or their shared screen's sound. */
-function RemoteAudio({
-  stream,
-  version,
-  audios,
-  onBlocked,
-  volume,
-  sinkId,
-}: {
-  stream: MediaStream;
-  version: number;
-  audios: Set<HTMLAudioElement>;
-  onBlocked: () => void;
-  volume: number;
-  sinkId: string;
-}) {
-  const el = useRef<HTMLAudioElement>(null);
-  useEffect(() => {
-    if (el.current) el.current.volume = Math.min(1, Math.max(0, volume));
-  }, [volume]);
-  useEffect(() => {
-    const a = el.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
-    if (CAN_PICK_SPEAKER && a?.setSinkId) void a.setSinkId(sinkId).catch(() => {});
-  }, [sinkId]);
-  useEffect(() => {
-    const a = el.current;
-    if (!a) return;
-    audios.add(a);
-    if (a.srcObject !== stream) a.srcObject = stream;
-    a.play().catch((e: unknown) => {
-      if (e instanceof DOMException && e.name === "NotAllowedError") onBlocked();
-    });
-    return () => void audios.delete(a);
-  }, [stream, version, audios, onBlocked]);
-  return <audio ref={el} autoPlay />;
-}
-
-interface Meter {
-  level: () => number;
-  close: () => void;
-}
-const SILENT: Meter = { level: () => 0, close: () => {} };
-
-/** A live level meter on our own mic (0–1, like WebRTC's audioLevel). */
-function meter(track: MediaStreamTrack): Meter {
-  try {
-    const ctx = new AudioContext();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 512;
-    ctx.createMediaStreamSource(new MediaStream([track])).connect(analyser);
-    const buf = new Float32Array(analyser.fftSize);
-    return {
-      level: () => {
-        if (track.readyState === "ended") return 0;
-        if (ctx.state === "suspended") void ctx.resume();
-        analyser.getFloatTimeDomainData(buf);
-        let sum = 0;
-        for (const v of buf) sum += v * v;
-        return Math.sqrt(sum / buf.length);
-      },
-      close: () => void ctx.close().catch(() => {}),
-    };
-  } catch {
-    return SILENT;
-  }
-}
-
-function deviceError(kind: Kind, e: unknown): string {
-  const what = kind === "audio" ? "microphone" : "camera";
-  const name = e instanceof DOMException ? e.name : "";
-  if (name === "NotAllowedError" || name === "SecurityError")
-    return `WatchSync can't use your ${what}. Allow it in System Settings → Privacy & Security → ${kind === "audio" ? "Microphone" : "Camera"}.`;
-  if (name === "NotFoundError" || name === "OverconstrainedError") return `No ${what} found.`;
-  if (name === "NotReadableError") return `Your ${what} is busy in another app.`;
-  return `Couldn't turn on your ${what}.`;
-}
-
-/** Camera or mic, the chosen one if it's still there, else the default. */
-async function capture(kind: Kind, deviceId: string, mic: MicSettings): Promise<MediaStream> {
-  const base = kind === "audio" ? micConstraints(mic) : VIDEO;
-  const request = (c: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia(kind === "audio" ? { audio: c } : { video: c });
-  if (!deviceId) return request(base);
-  try {
-    return await request({ ...base, deviceId: { exact: deviceId } });
-  } catch (e) {
-    const gone = e instanceof DOMException && (e.name === "OverconstrainedError" || e.name === "NotFoundError");
-    if (!gone) throw e;
-    return request(base); // unplugged: use the default
-  }
-}
-
-/** Camera, mic (and speaker, where WebKit allows) and how loud voices are. */
-function CallSettings({
-  prefs,
-  onVoices,
-  onDevice,
-  onSpeaker,
-  onForceRelay,
-  onMicInput,
-  micMeter,
-  paths,
-  relayAvailable,
-  onClose,
-}: {
-  prefs: CallPrefs;
-  onVoices: (v: number) => void;
-  onDevice: (kind: Kind, id: string) => void;
-  onSpeaker: (id: string) => void;
-  onForceRelay: (on: boolean) => void;
-  onMicInput: (s: MicSettings) => void;
-  /** Live input level and gate state; "unprocessed" if the mic is sent as
-   * it is; null with the mic off. */
-  micMeter: () => MeterReading;
-  paths: { name: string; path: Path | null; iroh: "direct" | "relayed" | null }[];
-  relayAvailable: boolean;
-  onClose: () => void;
-}) {
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  useEffect(() => {
-    const md = navigator.mediaDevices;
-    if (!md?.enumerateDevices) return;
-    const load = () => void md.enumerateDevices().then(setDevices).catch(() => {});
-    load();
-    md.addEventListener?.("devicechange", load);
-    return () => md.removeEventListener?.("devicechange", load);
-  }, []);
-  const of = (kind: MediaDeviceKind) => devices.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default");
-  const select = (label: string, kind: MediaDeviceKind, value: string, onChange: (id: string) => void) => (
-    <label className="call-setting">
-      <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-        <option value="">System default</option>
-        {of(kind).map((d, i) => (
-          <option key={d.deviceId} value={d.deviceId}>
-            {d.label || `${label} ${i + 1}`}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  return (
-    <div className="call-settings" role="dialog" aria-label="Call settings">
-      {select("Camera", "videoinput", prefs.camId, (id) => onDevice("video", id))}
-      {select("Microphone", "audioinput", prefs.micId, (id) => onDevice("audio", id))}
-      <MicInput settings={prefs.micInput} onChange={onMicInput} meter={micMeter} />
-      {CAN_PICK_SPEAKER && select("Speaker", "audiooutput", prefs.speakerId, onSpeaker)}
-      <label className="call-setting">
-        <span>Voices</span>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={prefs.voices}
-          onChange={(e) => onVoices(Number(e.target.value))}
-          aria-label="Voices volume"
-        />
-      </label>
-      <details className="call-trouble">
-        <summary>Troubleshooting</summary>
-        <label className="call-check">
-          <input
-            type="checkbox"
-            checked={prefs.forceRelay}
-            disabled={!relayAvailable}
-            onChange={(e) => onForceRelay(e.target.checked)}
-          />
-          Always relay the call through iroh
-        </label>
-        <p className="call-hint">
-          Normally used only when your Macs can't connect directly. Turn on to test it, or if the call cuts out.
-        </p>
-        {paths.map((p) => (
-          <p key={p.name} className="call-path">
-            {p.name}:{" "}
-            {p.path === "relay"
-              ? p.iroh === "direct"
-                ? "through iroh, which is direct (Mac to Mac)"
-                : p.iroh === "relayed"
-                  ? "through iroh's relay servers (no direct link)"
-                  : "relayed through iroh"
-              : p.path === "direct"
-                ? "direct"
-                : "connecting…"}
-          </p>
-        ))}
-      </details>
-      <button className="call-settings-done" onClick={onClose}>
-        Done
-      </button>
-    </div>
-  );
-}
-
-type MeterReading = { level: number; open: boolean; thresholdDb: number } | "unprocessed" | null;
-
-const dbOf = (level: number) => 20 * Math.log10(Math.max(level, 1e-6));
-/** Where a level sits on the meter, 0–100 (−70 dB to 0 dB). */
-const meterPct = (db: number) => Math.min(100, Math.max(0, ((db + 70) / 70) * 100));
-
-/** Noise suppression, sensitivity, input volume, and a live meter. */
-function MicInput({
-  settings: s,
-  onChange,
-  meter,
-}: {
-  settings: MicSettings;
-  onChange: (s: MicSettings) => void;
-  meter: () => MeterReading;
-}) {
-  const [reading, setLive] = useState(meter);
-  const live = typeof reading === "object" ? reading : null;
-  const read = useRef(meter);
-  read.current = meter;
-  useEffect(() => {
-    const timer = setInterval(() => setLive(read.current()), 100);
-    return () => clearInterval(timer);
-  }, []);
-  const set = (change: Partial<MicSettings>) => onChange({ ...s, ...change });
-  const threshold = s.auto ? (live?.thresholdDb ?? null) : s.thresholdDb;
-
-  return (
-    <div className="mic-input">
-      <div className="mic-meter" aria-hidden="true">
-        <i className={live?.open ? "open" : ""} style={{ width: `${live ? meterPct(dbOf(live.level)) : 0}%` }} />
-        {s.suppress && threshold !== null && <b style={{ left: `${meterPct(threshold)}%` }} />}
-      </div>
-      <p className="call-hint" aria-live="polite">
-        {reading === "unprocessed"
-          ? "Mic processing isn't available right now: sending your mic as it is."
-          : !live
-            ? "Turn your mic on to test it."
-            : live.open
-              ? "Sending your voice"
-              : "Quiet: nothing sent"}
-      </p>
-      <label className="call-check">
-        <input type="checkbox" checked={s.suppress} onChange={(e) => set({ suppress: e.target.checked })} />
-        Noise suppression
-      </label>
-      <p className="call-hint">Keeps typing, clicks and background noise out. Your voice opens it.</p>
-      {s.suppress && (
-        <>
-          <label className="call-check">
-            <input type="checkbox" checked={s.auto} onChange={(e) => set({ auto: e.target.checked })} />
-            Set sensitivity automatically
-          </label>
-          {!s.auto && (
-            <label className="call-setting">
-              <span>Sensitivity</span>
-              <input
-                type="range"
-                min={-80}
-                max={-15}
-                step={1}
-                value={-s.thresholdDb - 95}
-                onChange={(e) => set({ thresholdDb: -95 - Number(e.target.value) })}
-                aria-label="Mic sensitivity"
-                data-tip="More sensitive picks up quieter speech, and more noise"
-              />
-            </label>
-          )}
-        </>
-      )}
-      <label className="call-setting">
-        <span>Input volume</span>
-        <input
-          type="range"
-          min={0}
-          max={2}
-          step={0.05}
-          value={s.volume}
-          onChange={(e) => set({ volume: Number(e.target.value) })}
-          aria-label="Mic input volume"
-        />
-      </label>
-      <label className="call-check">
-        <input type="checkbox" checked={s.autoGain} onChange={(e) => set({ autoGain: e.target.checked })} />
-        Adjust mic volume automatically
-      </label>
-    </div>
   );
 }

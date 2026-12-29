@@ -1,4 +1,5 @@
-//! WatchSync core: everything except the GPUI window, so it can be tested.
+//! WatchSync core: everything except the desktop app shell (`desktop/src-tauri`),
+//! so it can be tested on its own.
 
 pub mod engine;
 pub mod find;

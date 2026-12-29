@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Person, Reaction, Snapshot } from "../api";
 import { formatDrift } from "../format";
 import type { UpdateState } from "../update";
@@ -20,12 +20,19 @@ interface Props {
 
 export function Sidebar({ snap, version, update, onCopyInvite, onUpdate, settingsOpen, onSettings, onChat, onReact, onShowCall }: Props) {
   const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inRoom = snap.phase === "room";
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
 
   const copy = async () => {
-    await onCopyInvite();
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await onCopyInvite();
+      setCopied(true);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable.
+    }
   };
 
   return (
@@ -39,8 +46,8 @@ export function Sidebar({ snap, version, update, onCopyInvite, onUpdate, setting
       <div className="side-label">{inRoom ? "In this room" : "Room"}</div>
       {inRoom && snap.peers.length > 0 ? (
         <ul className="people">
-          {snap.peers.map((p) => (
-            <PersonRow key={`${p.name}-${p.is_host}`} person={p} />
+          {snap.peers.map((p, i) => (
+            <PersonRow key={p.id || `${p.name}-${p.is_host}-${i}`} person={p} />
           ))}
         </ul>
       ) : (

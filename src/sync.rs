@@ -18,7 +18,7 @@ pub fn now_ms() -> f64 {
 
 /// The authoritative playback state. Owned by the host, mirrored by guests.
 /// Every peer can compute where the movie *should* be from this alone.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct PlaybackState {
     /// Incremented by the host on every change; older versions are ignored.
     pub version: u64,
@@ -30,19 +30,6 @@ pub struct PlaybackState {
     /// Who caused this state, and what they did ("Aman paused").
     pub by: String,
     pub action: String,
-}
-
-impl Default for PlaybackState {
-    fn default() -> Self {
-        Self {
-            version: 0,
-            playing: false,
-            position: 0.0,
-            anchor_ms: 0.0,
-            by: String::new(),
-            action: String::new(),
-        }
-    }
 }
 
 impl PlaybackState {
@@ -120,10 +107,10 @@ impl ClockSync {
     /// `t0`: local send time, `host_ms`: host time when it replied, `t1`: local receive time.
     pub fn add_sample(&mut self, t0: f64, host_ms: f64, t1: f64) {
         let rtt = t1 - t0;
-        if rtt < 0.0 {
+        let offset = host_ms - (t0 + t1) / 2.0;
+        if !rtt.is_finite() || rtt < 0.0 || !offset.is_finite() {
             return;
         }
-        let offset = host_ms - (t0 + t1) / 2.0;
         self.samples.push_back((rtt, offset));
         if self.samples.len() > Self::KEEP {
             self.samples.pop_front();
@@ -318,6 +305,8 @@ mod tests {
         // host is 5000ms ahead; noisy sample with asymmetric delay
         c.add_sample(0.0, 5_080.0, 200.0); // rtt 200, offset 4980
         c.add_sample(1_000.0, 6_010.0, 1_020.0); // rtt 20, offset 5000
+        c.add_sample(f64::NAN, 6_000.0, 1_000.0);
+        c.add_sample(0.0, f64::INFINITY, 10.0);
         assert_eq!(c.offset(), 5_000.0);
         assert_eq!(c.rtt(), Some(20.0));
     }

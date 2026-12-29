@@ -51,7 +51,7 @@ mod mac {
             return;
         }
         let sink = unsafe { &*(ctx as *const Sink) };
-        let samples = unsafe { std::slice::from_raw_parts(samples, (frames * channels) as usize) };
+        let samples = unsafe { std::slice::from_raw_parts(samples, frames as usize * channels as usize) };
         let Ok(mut pending) = sink.pending.lock() else { return };
         stereo(samples, channels, &mut pending);
         if pending.len() >= CHUNK_FRAMES * 2 {

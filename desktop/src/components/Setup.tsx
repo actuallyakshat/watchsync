@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { installPlayer, type PlayerSetup } from "../api";
+import { useInstallAction } from "../useInstallAction";
 
 /** Installs Homebrew, mpv and croc, for pasting into Terminal. */
 export const INSTALL_COMMAND =
@@ -13,22 +14,8 @@ interface Props {
 
 /** Shown until mpv, the player WatchSync drives, is installed. */
 export function Setup({ setup, onRecheck, onCopy }: Props) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run: install } = useInstallAction(installPlayer, onRecheck);
   const [copied, setCopied] = useState(false);
-
-  const install = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await installPlayer();
-      onRecheck();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <div className="home">
@@ -55,8 +42,12 @@ export function Setup({ setup, onRecheck, onCopy }: Props) {
             <button
               className="primary"
               onClick={async () => {
-                await onCopy(INSTALL_COMMAND);
-                setCopied(true);
+                try {
+                  await onCopy(INSTALL_COMMAND);
+                  setCopied(true);
+                } catch {
+                  // Clipboard unavailable.
+                }
               }}
             >
               {copied ? "Copied" : "Copy command"}

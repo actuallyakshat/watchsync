@@ -56,6 +56,9 @@ Both also install WatchSync's helper apps, mpv (the video player) and croc
     since friends would hear the movie twice.
   - **Gets through**: if two Macs can't connect directly, the call relays
     through iroh, like the rest of WatchSync (Troubleshooting can force it).
+  - **Screen sharing**: share your entire screen or a single window using
+    macOS's native picker; on macOS 14.2+, you can also share your Mac's
+    sound (leaving out the movie and the call).
 - **Chat and reactions**, in the sidebar and on the movie itself.
 - **Same picture for everyone**: pick a crop (4:3, IMAX 1.43:1, 1.66:1, 16:9,
   1.85:1, IMAX 1.90:1, 2.00:1, 2.20:1, 2.39:1, 2.76:1) and every player shows
@@ -124,26 +127,34 @@ drift recovery, a shared 2.39:1 crop and a late joiner.
 - Crops are computed from the video's own size and sent as an aspect ratio, so
   they match on every screen; local zoom/pan keys are reset when applied.
 - Networking is iroh (QUIC, peer-to-peer with NAT hole punching and a public
-  relay fallback). The invite code encodes the host's address.
+  relay fallback). Short invite codes (`abc-defg-hij`) publish the current
+  host's endpoint record on iroh's pkarr server, with the long address code
+  as a fallback.
 
 ## Code map
 
 | Path | What |
 |---|---|
 | `src/sync.rs` | Pure sync math: state, drift correction, clock offset, crop geometry |
-| `src/engine.rs` | The coordinator: room, intents, player control loop |
+| `src/engine/` | The coordinator (`mod.rs`), public types/sanitizers (`types.rs`), and file transfers/routing (`transfers.rs`) |
 | `src/mpv.rs` | Launches mpv and talks to its JSON IPC socket |
 | `src/net.rs` | iroh transport, wire messages, invite codes, version check |
-| `src/fingerprint.rs` | Quick file identity check |
+| `src/relay.rs` | Local TURN-to-iroh fallback relay for calls when direct WebRTC fails |
+| `src/stun.rs` | Minimal STUN/TURN message parsing and HMAC-SHA1 integrity checks |
+| `src/find.rs` | Spotlight lookup for matching local movie files |
+| `src/fingerprint.rs` | Quick file identity check (size + first/last 4 MB SHA-256 prefix) |
 | `src/share.rs` | Sending movies (directly over iroh, or with croc), keeping the Mac awake |
-| `desktop/src-tauri` | The macOS app: bridges the engine to the window |
-| `desktop/src` | The UI (React), styled with Tars's design tokens |
+| `desktop/src-tauri` | The macOS app: engine bridge (`lib.rs`), global hotkeys (`hotkeys.rs`), speaker detection (`output.rs`), screen picker (`screen.rs`), and system audio capture (`share_sound.rs`/`.m`) |
+| `desktop/src` | The main UI (React), styled with Tars's design tokens |
+| `desktop/src/call` | The floating call window: WebRTC mesh (`mesh.ts`, `link.ts`, `media.ts`), UI (`CallApp.tsx`, `CallSettings.tsx`, `callMedia.tsx`, `tiles.tsx`), mic chain/worklets, and layout |
 | `docs/join` | The invite-link page (GitHub Pages) that opens the app |
 
 ## Known limits
 
-- After the host changes, the old invite link stops working; the new host's
-  *Copy invite link* gives a fresh one.
+- If a room fell back to the long address-code link (because publishing the
+  short invite code timed out), that old link stops working after a host
+  change; the new host's *Copy invite link* gives a fresh one. Short invite
+  codes stay the same and are republished by the new host.
 - Friends on 0.2.x can't take over as host, see chat, or use invite links;
   they lose the room if the host leaves. Everyone should update.
 - Friends on 0.1.x need `brew upgrade --cask watchsync` once; in-app updates

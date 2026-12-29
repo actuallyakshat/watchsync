@@ -80,17 +80,13 @@ impl Message {
         self.attrs.iter().find(|(k, _)| *k == kind).map(|(_, v)| v.as_slice())
     }
 
-    pub fn all(&self, kind: u16) -> impl Iterator<Item = &[u8]> {
-        self.attrs.iter().filter(move |(k, _)| *k == kind).map(|(_, v)| v.as_slice())
-    }
-
     pub fn parse(buf: &[u8]) -> Option<Self> {
         if buf.len() < HEADER || buf[0] & 0xC0 != 0 {
             return None;
         }
         let ty = u16::from_be_bytes([buf[0], buf[1]]);
         let len = u16::from_be_bytes([buf[2], buf[3]]) as usize;
-        if u32::from_be_bytes(buf[4..8].try_into().ok()?) != MAGIC || len % 4 != 0 || HEADER + len > buf.len() {
+        if u32::from_be_bytes(buf[4..8].try_into().ok()?) != MAGIC || !len.is_multiple_of(4) || HEADER + len > buf.len() {
             return None;
         }
         let method = (ty & 0x000F) | ((ty >> 1) & 0x0070) | ((ty >> 2) & 0x0F80);
@@ -167,11 +163,17 @@ pub fn long_term_key(username: &str, realm: &str, password: &str) -> [u8; 16] {
 
 /// Does `buf`'s MESSAGE-INTEGRITY match `key`? (Attributes after it, like
 /// FINGERPRINT, are not covered, as the RFC says.)
+///
+/// Expects a valid STUN message (check with [`Message::parse`] first).
 pub fn check_integrity(buf: &[u8], key: &[u8]) -> bool {
-    let Some(len) = buf.get(2..4).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize) else {
+    if buf.len() < HEADER || buf[0] & 0xC0 != 0 {
         return false;
-    };
-    let end = (HEADER + len).min(buf.len());
+    }
+    let len = u16::from_be_bytes([buf[2], buf[3]]) as usize;
+    if !len.is_multiple_of(4) || HEADER + len > buf.len() {
+        return false;
+    }
+    let end = HEADER + len;
     let mut i = HEADER;
     while i + 4 <= end {
         let kind = u16::from_be_bytes([buf[i], buf[i + 1]]);
@@ -180,9 +182,12 @@ pub fn check_integrity(buf: &[u8], key: &[u8]) -> bool {
             if n != 20 || i + 24 > end {
                 return false;
             }
-            let mut signed = buf[..i].to_vec();
-            signed[2..4].copy_from_slice(&((i - HEADER + 24) as u16).to_be_bytes());
-            return hmac_sha1(key, &signed) == buf[i + 4..i + 24];
+            let patched_len = ((i - HEADER + 24) as u16).to_be_bytes();
+            let mut mac = <Hmac<Sha1> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+            mac.update(&buf[..2]);
+            mac.update(&patched_len);
+            mac.update(&buf[4..i]);
+            return mac.finalize().into_bytes().as_slice() == &buf[i + 4..i + 24];
         }
         i += 4 + n.div_ceil(4) * 4;
     }
@@ -215,6 +220,7 @@ pub fn v4(addr: SocketAddr) -> Option<SocketAddrV4> {
     }
 }
 
+/// Encode a 3-digit STUN error code (300..=699) and reason phrase.
 pub fn error_code(code: u16, reason: &str) -> Vec<u8> {
     let mut v = vec![0, 0, (code / 100) as u8, (code % 100) as u8];
     v.extend_from_slice(reason.as_bytes());
