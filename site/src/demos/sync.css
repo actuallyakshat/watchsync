@@ -1,0 +1,232 @@
+/* The hero. Two screens on the page itself: no plate, no window chrome,
+   because the movie is fullscreen on both. The light they throw on the page
+   is the film's own, so it stops when the film does. */
+.sync {
+  & .ss-stage {
+    font-family: var(--sans);
+    color: var(--ink);
+  }
+
+  .mac {
+    position: absolute;
+    top: 0;
+    width: 572px;
+  }
+
+  .mac[data-who="Sam"] {
+    left: 0;
+  }
+
+  .mac[data-who="Maya"] {
+    right: 0;
+  }
+
+  .mac-glow {
+    position: absolute;
+    left: -3%;
+    top: 4%;
+    width: 106%;
+    height: 86%;
+    filter: blur(38px) saturate(1.25);
+    opacity: var(--glow);
+    pointer-events: none;
+  }
+
+  .mac-screen {
+    position: relative;
+    display: grid;
+    align-items: center;
+    height: 362px;
+    padding: 0 8px;
+    border-radius: 14px;
+    background: #060607;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.08) inset,
+      0 1px 2px rgb(0 0 0 / 0.3);
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .mac-picture {
+    display: block;
+    width: 556px;
+    height: 236px;
+  }
+
+  /* The friend's call window, floating over the movie. */
+  .mac-friend {
+    position: absolute;
+    right: 20px;
+    top: 20px;
+    width: 152px;
+    height: 95px;
+    border-radius: 9px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.14),
+      0 8px 22px rgb(0 0 0 / 0.5);
+  }
+
+  .mac-friend img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* The portrait faces left here, so the name sits clear of the face. */
+  .mac[data-who="Sam"] .mac-friend img {
+    transform: scaleX(-1);
+  }
+
+  .mac-friend span {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 0.55);
+    color: #f2f2f4;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .mac-foot {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin-top: 18px;
+    height: 44px;
+  }
+
+  .mac[data-who="Maya"] .mac-foot {
+    flex-direction: row-reverse;
+  }
+
+  .mac-name {
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  /* A space bar. It goes down when it's pressed, by the script or by you. */
+  .space {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 188px;
+    height: 42px;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 0 3px 0 var(--line-strong);
+    color: var(--ink-2);
+    font: 500 13px/1 var(--sans);
+    cursor: pointer;
+    transition:
+      transform 90ms var(--ease),
+      box-shadow 90ms var(--ease),
+      background-color 120ms var(--ease);
+  }
+
+  .space-icon {
+    display: grid;
+  }
+
+  .space-icon svg {
+    grid-area: 1 / 1;
+    width: 14px;
+    height: 14px;
+    transition: opacity 120ms ease;
+  }
+
+  .space-icon[data-playing] svg:first-child,
+  .space-icon:not([data-playing]) svg:last-child {
+    opacity: 0;
+  }
+
+  .space:hover {
+    background: var(--surface-hover);
+  }
+
+  .space:active,
+  .space[data-down] {
+    transform: translateY(3px);
+    box-shadow: 0 0 0 var(--line-strong);
+    background: var(--well);
+  }
+
+  .space:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 5px;
+  }
+
+  .sync-activity {
+    position: absolute;
+    left: 50%;
+    top: 380px;
+    height: 44px;
+    margin: 0;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 15px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sync-activity i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--signal);
+  }
+
+  /* Phone: one screen above the other, the news between them. */
+  .ss-stage[data-layout="compact"] {
+    .mac {
+      width: 358px;
+    }
+
+    .mac[data-who="Maya"] {
+      top: 318px;
+    }
+
+    .mac-screen {
+      height: 206px;
+      padding: 0 5px;
+      border-radius: 11px;
+    }
+
+    .mac-picture {
+      width: 348px;
+      height: 148px;
+    }
+
+    .mac-friend {
+      right: 12px;
+      top: 12px;
+      width: 104px;
+      height: 65px;
+      border-radius: 7px;
+    }
+
+    .mac-foot,
+    .mac[data-who="Maya"] .mac-foot {
+      flex-direction: row;
+      justify-content: space-between;
+      margin-top: 12px;
+    }
+
+    .space {
+      width: 150px;
+    }
+
+    .sync-activity {
+      top: 266px;
+    }
+  }
+}

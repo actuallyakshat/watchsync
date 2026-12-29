@@ -118,6 +118,16 @@ cd desktop && npm install
 npx tauri dev
 ```
 
+## Landing page
+
+```bash
+cd site && npm install
+npm run dev
+npm run build   # writes into docs/, leaving docs/join alone; commit the result
+```
+
+Merging the built files to `main` publishes the page.
+
 ## Tests
 
 ```bash
@@ -161,6 +171,8 @@ drift recovery, a shared 2.39:1 crop and a late joiner.
 | `desktop/src-tauri` | The macOS app: engine bridge (`lib.rs`), global hotkeys (`hotkeys.rs`, `triple_shift.rs`), speaker detection (`output.rs`), screen picker (`screen.rs`), and system audio capture (`share_sound.rs`/`.m`) |
 | `desktop/src` | The main UI (React), styled with Tars's design tokens |
 | `desktop/src/call` | The floating call window: WebRTC mesh (`mesh.ts`, `link.ts`, `media.ts`), UI (`CallApp.tsx`, `CallSettings.tsx`, `callMedia.tsx`, `tiles.tsx`), mic chain/worklets (`micChain.ts`, `denoise.ts`), and layout |
+| `site` | The landing page's source (static HTML, three React demos built with the stageshow kit in `site/kit`) |
+| `docs` | What GitHub Pages serves from `main`: the built landing page. Don't edit it by hand, except `docs/join` |
 | `docs/join` | The invite-link page (GitHub Pages) that opens the app |
 
 ## Known limits

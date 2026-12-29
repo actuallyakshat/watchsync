@@ -1,0 +1,271 @@
+.call-demo {
+  --call-bg: rgb(18 18 20 / 0.92);
+  --call-line: rgb(255 255 255 / 0.1);
+  --call-ink: #f2f2f4;
+  --call-talk: #5bd47a;
+  --call-off: #ff6b5e;
+  --move: cubic-bezier(0.45, 0, 0.1, 1);
+
+  & .ss-stage {
+    overflow: hidden;
+    border-radius: 16px;
+    background: #050506;
+    font-family: var(--sans);
+  }
+
+  .call-film {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 44% 50%;
+  }
+
+  .call {
+    position: absolute;
+    top: 28px;
+    right: 28px;
+    width: 216px;
+    height: 48px;
+    overflow: hidden;
+    border: 1px solid var(--call-line);
+    border-radius: 24px;
+    background: var(--call-bg);
+    color: var(--call-ink);
+    font-size: 12px;
+    line-height: 1.5;
+    box-shadow: 0 14px 40px rgb(0 0 0 / 0.45);
+    transition:
+      width 0.5s var(--move),
+      height 0.5s var(--move),
+      border-radius 0.5s var(--move),
+      background-color 0.3s ease;
+  }
+
+  .call[data-open] {
+    width: 416px;
+    height: 260px;
+    border-radius: 12px;
+    background: #0c0c0e;
+  }
+
+  .call-strip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 214px;
+    height: 46px;
+    padding: 0 8px 0 10px;
+    transition: opacity 0.2s ease 0.12s;
+  }
+
+  .call[data-open] .call-strip {
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .call-people {
+    flex: 1;
+  }
+
+  .call-avatar {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #34343a;
+    font-weight: 500;
+  }
+
+  .call-avatar span {
+    text-box: trim-both cap alphabetic;
+  }
+
+  /* Maya's camera is on. */
+  .call-avatar::after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--call-talk);
+    box-shadow: 0 0 0 2px #121214;
+    opacity: 0;
+    transform: scale(0.4);
+    transition:
+      opacity 0.2s ease,
+      transform 0.3s var(--ease);
+  }
+
+  .call-avatar[data-cam]::after {
+    opacity: 1;
+    transform: none;
+  }
+
+  .call-btn {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.08);
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .call-strip .call-btn[data-state="on"] {
+    background: rgb(255 255 255 / 0.2);
+  }
+
+  .call-btn[data-state="off"] {
+    color: var(--call-off);
+  }
+
+  .call-btn[data-hover] {
+    background: rgb(255 255 255 / 0.18);
+  }
+
+  .call-btn[data-pressed] {
+    background: rgb(255 255 255 / 0.28);
+  }
+
+  .ss-keys {
+    scale: 1.5;
+    transform-origin: 0 100%;
+  }
+
+  /* Laid out at the open size and pinned to the corner the window grows
+     from, so the pictures are uncovered, never stretched. */
+  .call-tiles {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 414px;
+    height: 258px;
+    opacity: 0;
+    transition: opacity 0.26s ease 0.06s;
+  }
+
+  .call[data-open] .call-tiles {
+    opacity: 1;
+    transition: opacity 0.26s ease 0.04s;
+  }
+
+  .call-tile {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 11px;
+  }
+
+  .call-tile::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 2px var(--call-talk);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .call-tile[data-talking]::after {
+    opacity: 1;
+  }
+
+  .call-tile img,
+  .call-corner img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .call-name {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 0.55);
+  }
+
+  .call-corner {
+    position: absolute;
+    right: 10px;
+    bottom: 52px;
+    width: 124px;
+    height: 78px;
+    overflow: hidden;
+    border-radius: 6px;
+    box-shadow: 0 2px 10px rgb(0 0 0 / 0.55);
+  }
+
+  .call-corner img {
+    transform: scaleX(-1);
+  }
+
+  .call-corner .call-name {
+    left: 6px;
+    bottom: 6px;
+    font-size: 11px;
+  }
+
+  .call-controls {
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 20px;
+    background: var(--call-bg);
+    opacity: 0;
+    transform: translate(-50%, 4px);
+    transition:
+      opacity 0.15s ease,
+      transform 0.15s ease;
+  }
+
+  .call-controls[data-show] {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  .call-controls i {
+    width: 1px;
+    margin: 6px 2px;
+    background: var(--call-line);
+  }
+
+  .ss-stage[data-layout="compact"] {
+    .call {
+      top: 16px;
+      right: 16px;
+    }
+
+    .call[data-open] {
+      width: 326px;
+      height: 204px;
+    }
+
+    .call-tiles {
+      width: 324px;
+      height: 202px;
+    }
+
+    .call-corner {
+      width: 96px;
+      height: 60px;
+    }
+  }
+}
