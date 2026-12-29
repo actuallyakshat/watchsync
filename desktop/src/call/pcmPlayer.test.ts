@@ -70,4 +70,19 @@ test("falling far behind skips ahead to stay close to live", () => {
   expect(first).toBeLessThanOrEqual(RATE * 0.065);
 });
 
+test("non-finite and out-of-range samples are sanitized instead of blasting noise", () => {
+  const p = new Processor();
+  const bad = new Float32Array(Math.ceil(RATE * 0.07) * 2);
+  bad[0] = Number.NaN;
+  bad[1] = Number.POSITIVE_INFINITY;
+  bad[2] = 5.0;
+  bad[3] = -5.0;
+  push(p, bad);
+  const [l, r] = block(p);
+  expect(l[0]).toBe(0);
+  expect(r[0]).toBe(0);
+  expect(l[1]).toBe(1);
+  expect(r[1]).toBe(-1);
+});
+
 export {};

@@ -33,7 +33,7 @@ export function App() {
     void getVersion().then(setVersion);
     void playerSetup().then(setSetup);
     const keys = savedShortcuts();
-    void setCallShortcuts(keys.mic, keys.cam).catch(() => {});
+    void setCallShortcuts(keys.mic, keys.cam, keys.hide).catch(() => {});
     return () => void unlisten.then((f) => f());
   }, []);
 
@@ -193,7 +193,7 @@ export function App() {
               onRename={rename}
               shortcuts={shortcuts}
               onShortcuts={async (next) => {
-                await setCallShortcuts(next.mic, next.cam);
+                await setCallShortcuts(next.mic, next.cam, next.hide);
                 saveShortcuts(next);
                 setShortcuts(next);
               }}

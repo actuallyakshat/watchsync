@@ -17,6 +17,8 @@ pub enum UiCmd {
     Join { code: String },
     OpenFile { path: PathBuf },
     TogglePlay,
+    /// Pause the movie for everyone; nothing if it's paused already.
+    Pause,
     SeekBy { seconds: f64 },
     SeekTo { position: f64 },
     SetCrop { crop: Crop },
@@ -50,6 +52,8 @@ pub enum UiCmd {
     Signal { to: String, data: serde_json::Value },
     /// Show a short message on the movie ("Mic muted").
     Notify { text: String },
+    /// Turn the movie down on this Mac while a friend talks, or back up.
+    Duck { on: bool },
     /// Enter or leave fullscreen in the movie window.
     ToggleFullscreen,
     Leave,

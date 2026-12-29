@@ -1,8 +1,8 @@
 // One tile in the expanded call: a person's camera (or their initial), or
 // a screen they share. Hovering shows what you can do with it: pin it to
-// the big spot (or unpin it), and set how loud it is.
+// the big spot (or unpin it), hide their camera, and set how loud it is.
 import { useEffect, useRef } from "react";
-import { MicIcon, PinIcon, ShareScreenIcon, VolumeIcon } from "../components/Icons";
+import { EyeIcon, EyeOffIcon, MicIcon, PinIcon, ShareScreenIcon, VolumeIcon } from "../components/Icons";
 import { pathLabel } from "./callMedia";
 import type { TileKind } from "./layout";
 import type { Remote, Size } from "./mesh";
@@ -35,6 +35,8 @@ export function Tile({
   version = 0,
   talking,
   mirrored,
+  unseen,
+  onSeen,
   relayed,
   pinned,
   onPin,
@@ -53,6 +55,10 @@ export function Tile({
   talking: boolean;
   /** Your own camera, shown like a mirror. */
   mirrored?: boolean;
+  /** You've hidden their camera (only you; they aren't told). */
+  unseen?: boolean;
+  /** Hide their camera, or show it again. */
+  onSeen?: () => void;
   /** Their media comes through the iroh relay. */
   relayed?: boolean;
   /** This tile is pinned to the big spot. */
@@ -85,7 +91,7 @@ export function Tile({
   }, [onSize, person.id]);
 
   const screen = kind === "screen";
-  const on = screen ? person.screen : person.cam;
+  const on = screen ? person.screen : person.cam && !unseen;
   const hasVideo = on && !!stream && stream.getVideoTracks().length > 0;
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
@@ -96,6 +102,8 @@ export function Tile({
   }, [stream, version, hasVideo]);
 
   const mine = person.id === "";
+  const state = person.remote?.state;
+  const trouble = mine || screen ? null : state === "disconnected" || state === "failed" ? "Reconnecting…" : unseen && person.cam ? "Video hidden" : null;
   const label = screen ? screenName(person) : person.name;
   // Dragging the window by its tiles, except where a click means something.
   const drag = onPick ? undefined : true;
@@ -118,6 +126,11 @@ export function Tile({
           {initial(person.name)}
         </span>
       )}
+      {trouble && (
+        <span className="tile-status" role="status">
+          {trouble}
+        </span>
+      )}
       <span className="tile-name">
         {pinned && (
           <span className="tile-pinned" aria-label="Pinned">
@@ -133,7 +146,7 @@ export function Tile({
           </span>
         )}
       </span>
-      {(onPin || onVolume) && (
+      {(onPin || onVolume || onSeen) && (
         <div className="tile-actions" onClick={(e) => e.stopPropagation()}>
           {onVolume && (
             <label className="tile-volume" data-tip={screen ? `Sound from ${label}` : `${person.name}'s voice`}>
@@ -148,6 +161,16 @@ export function Tile({
                 aria-label={screen ? `${label} sound volume` : `${person.name}'s volume`}
               />
             </label>
+          )}
+          {onSeen && (
+            <button
+              className={`tile-btn ${unseen ? "on" : ""}`}
+              onClick={onSeen}
+              aria-label={unseen ? `Show ${person.name}'s video` : `Hide ${person.name}'s video`}
+              data-tip={unseen ? `Show ${person.name}'s video` : `Hide ${person.name}'s video, just for you`}
+            >
+              {unseen ? <EyeIcon /> : <EyeOffIcon />}
+            </button>
           )}
           {onPin && (
             <button

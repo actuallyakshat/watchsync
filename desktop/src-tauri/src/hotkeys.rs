@@ -1,13 +1,24 @@
-//! The call's system-wide shortcuts (mic, camera). They work from any app,
+//! The call's system-wide shortcuts (mic, camera, hide). They work from any app,
 //! including the movie in fullscreen, but only while you're in a room, so
 //! they don't take ⌥⌘M / ⌥⌘V away from other apps the rest of the time.
 
+use crate::triple_shift;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub const DEFAULT_MIC: &str = "Alt+Command+M";
 pub const DEFAULT_CAM: &str = "Alt+Command+V";
+/// Shift pressed three times (see triple_shift.rs).
+pub const TRIPLE_SHIFT: &str = "TripleShift";
+
+/// What hides and shows the call.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hide {
+    Off,
+    TripleShift,
+    Keys(Shortcut),
+}
 
 pub struct Hotkeys {
     inner: Mutex<State>,
@@ -16,7 +27,9 @@ pub struct Hotkeys {
 struct State {
     mic: Shortcut,
     cam: Shortcut,
+    hide: Hide,
     active: bool,
+    watch: Option<triple_shift::Watch>,
 }
 
 impl Default for Hotkeys {
@@ -25,7 +38,9 @@ impl Default for Hotkeys {
             inner: Mutex::new(State {
                 mic: DEFAULT_MIC.parse().expect("default mic shortcut"),
                 cam: DEFAULT_CAM.parse().expect("default camera shortcut"),
+                hide: Hide::TripleShift,
                 active: false,
+                watch: None,
             }),
         }
     }
@@ -40,22 +55,29 @@ pub fn parse(s: &str) -> Result<Shortcut, String> {
     Ok(shortcut)
 }
 
+/// "" is off, "TripleShift", or a shortcut like the others.
+pub fn parse_hide(s: &str) -> Result<Hide, String> {
+    match s {
+        "" => Ok(Hide::Off),
+        TRIPLE_SHIFT => Ok(Hide::TripleShift),
+        keys => parse(keys).map(Hide::Keys),
+    }
+}
+
 impl Hotkeys {
     /// Change the shortcuts (registered at once if in a room).
-    pub fn set<R: Runtime>(&self, app: &AppHandle<R>, mic: &str, cam: &str) -> Result<(), String> {
-        let (mic, cam) = (parse(mic)?, parse(cam)?);
-        if mic == cam {
-            return Err("Mic and camera need different shortcuts.".into());
+    pub fn set<R: Runtime>(&self, app: &AppHandle<R>, mic: &str, cam: &str, hide: &str) -> Result<(), String> {
+        let (mic, cam, hide) = (parse(mic)?, parse(cam)?, parse_hide(hide)?);
+        if mic == cam || hide == Hide::Keys(mic) || hide == Hide::Keys(cam) {
+            return Err("Each shortcut needs different keys.".into());
         }
         let mut s = self.inner.lock().unwrap();
-        let (old_mic, old_cam) = (s.mic, s.cam);
-        s.mic = mic;
-        s.cam = cam;
-        if let Err(e) = apply(app, &s) {
+        let old = (s.mic, s.cam, s.hide);
+        (s.mic, s.cam, s.hide) = (mic, cam, hide);
+        if let Err(e) = apply(app, &mut s) {
             // Keep the ones that worked.
-            s.mic = old_mic;
-            s.cam = old_cam;
-            let _ = apply(app, &s);
+            (s.mic, s.cam, s.hide) = old;
+            let _ = apply(app, &mut s);
             return Err(e);
         }
         Ok(())
@@ -66,20 +88,32 @@ impl Hotkeys {
         let mut s = self.inner.lock().unwrap();
         if s.active != active {
             s.active = active;
-            if let Err(e) = apply(app, &s) {
+            if let Err(e) = apply(app, &mut s) {
                 eprintln!("call shortcuts: {e}");
             }
         }
     }
 }
 
-fn apply<R: Runtime>(app: &AppHandle<R>, s: &State) -> Result<(), String> {
+fn apply<R: Runtime>(app: &AppHandle<R>, s: &mut State) -> Result<(), String> {
     let gs = app.global_shortcut();
+    s.watch = None;
     gs.unregister_all().map_err(|e| e.to_string())?;
     if !s.active {
         return Ok(());
     }
-    for (shortcut, action) in [(s.mic, "mic"), (s.cam, "cam")] {
+    let mut shortcuts = vec![(s.mic, "mic"), (s.cam, "cam")];
+    match s.hide {
+        Hide::Off => {}
+        Hide::Keys(keys) => shortcuts.push((keys, "hide")),
+        Hide::TripleShift => {
+            let app = app.clone();
+            s.watch = Some(triple_shift::Watch::start(move || {
+                let _ = app.emit_to(crate::CALL, "call-shortcut", "hide");
+            }));
+        }
+    }
+    for (shortcut, action) in shortcuts {
         gs.on_shortcut(shortcut, move |app, _, event| {
             if event.state == ShortcutState::Pressed {
                 let _ = app.emit_to(crate::CALL, "call-shortcut", action);
@@ -94,8 +128,8 @@ fn apply<R: Runtime>(app: &AppHandle<R>, s: &State) -> Result<(), String> {
 /// the main thread: registering waits on the main thread while holding the
 /// lock, which would deadlock if the main thread were the one waiting.
 #[tauri::command]
-pub async fn set_call_shortcuts(app: AppHandle, mic: String, cam: String) -> Result<(), String> {
-    app.state::<Hotkeys>().set(&app, &mic, &cam)
+pub async fn set_call_shortcuts(app: AppHandle, mic: String, cam: String, hide: String) -> Result<(), String> {
+    app.state::<Hotkeys>().set(&app, &mic, &cam, &hide)
 }
 
 #[cfg(test)]
@@ -108,5 +142,13 @@ mod tests {
         assert!(parse("Shift+Alt+KeyK").is_ok());
         assert!(parse("M").is_err());
         assert!(parse("Command+Nope").is_err());
+    }
+
+    #[test]
+    fn hiding_can_be_triple_shift_keys_or_off() {
+        assert_eq!(parse_hide(TRIPLE_SHIFT), Ok(Hide::TripleShift));
+        assert_eq!(parse_hide(""), Ok(Hide::Off));
+        assert!(matches!(parse_hide("Alt+Command+KeyH"), Ok(Hide::Keys(_))));
+        assert!(parse_hide("H").is_err());
     }
 }
