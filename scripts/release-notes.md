@@ -1,5 +1,9 @@
 Watch the same movie with friends on separate Macs, in sync. Everyone plays their own copy; pause, play or seek on any Mac and it happens for everyone. No accounts.
 
+## New in 0.8.1
+
+- **Fixed reassigning call shortcuts**: clicking a shortcut button in Settings now captures key presses reliably on macOS (including **Mic**, **Camera**, and **Hide call**), and combinations like `Shift+Space` or `Shift+Arrow` no longer control movie playback while recording.
+
 ## New in 0.8.0: quick-hide privacy key, per-friend video hide, and better call sound
 
 - **Hide the call at once**: press **Shift three times quickly** from any app to clear the call off your screen. By default it hides the call, mutes your mic, turns off your camera, silences friends' sound, stops screen sharing, and pauses the movie — and you can tick or untick each action (or pick a different shortcut) in Settings. Press it again to bring everything back.
