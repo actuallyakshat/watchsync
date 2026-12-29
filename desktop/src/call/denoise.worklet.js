@@ -1,7 +1,7 @@
 // Removes noise from your voice while you talk (typing, fans, a fridge),
 // which the voice gate can't: the gate only works between words. RNNoise, a
-// small neural network, runs on the audio thread in 10 ms frames, so the
-// sound comes out 10 ms late. Loaded from the bytes in
+// small neural network, runs on the audio thread in 10 ms frames (your voice
+// comes out 20 ms late; 10 ms with it off). Loaded from the bytes in
 // `processorOptions.wasm`; if that fails, the sound passes untouched.
 //
 // Settings arrive on the port: { on }. It reports { ready } once.

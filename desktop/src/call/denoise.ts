@@ -10,7 +10,7 @@ export interface Denoiser {
 /** RNNoise's code. Inlined as base64 (the CSP doesn't let the page fetch
  * files), and only loaded once a mic is turned on. */
 async function rnnoise(): Promise<ArrayBuffer> {
-  const { default: url } = await import("@sapphi-red/web-noise-suppressor/rnnoise.wasm?inline");
+  const { default: url } = await import("@sapphi-red/web-noise-suppressor/rnnoise.wasm?url&inline");
   return Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0)).buffer;
 }
 

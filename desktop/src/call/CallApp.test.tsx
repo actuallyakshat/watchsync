@@ -10,12 +10,17 @@ const sent: { type: string; [k: string]: unknown }[] = [];
 /** What each share asked macOS's picker for, in order. */
 const chosen: string[] = [];
 let speakers: boolean | null = false;
+/** A Bluetooth headset is the default mic, and this is the Mac's own. */
+let builtIn: string | null = null;
+let headsets: string[] = [];
 const listeners = new Map<string, (e: { payload: unknown }) => void>();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args?: { cmd: { type: string }; kind?: string }) => {
     if (cmd === "send") sent.push(args!.cmd);
     if (cmd === "choose_share") chosen.push(args!.kind!);
     if (cmd === "output_is_speakers") return speakers;
+    if (cmd === "built_in_mic_for_bluetooth") return builtIn;
+    if (cmd === "bluetooth_mics") return headsets;
   }),
 }));
 vi.mock("@tauri-apps/api/event", () => ({
@@ -25,9 +30,11 @@ vi.mock("@tauri-apps/api/event", () => ({
   }),
 }));
 const sizes: [number, number][] = [];
+const frames: boolean[] = [];
 let resized: (w: number, h: number) => void = () => {};
 vi.mock("./win", () => ({
   setWindowSize: vi.fn(async (w: number, h: number) => void sizes.push([w, h])),
+  setWindowHidden: vi.fn(async (h: boolean) => void frames.push(h)),
   startResize: vi.fn(),
   onResized: vi.fn(async (f: (w: number, h: number) => void) => {
     resized = f;
@@ -95,6 +102,9 @@ beforeEach(() => {
   localStorage.clear();
   getUserMedia.mockClear();
   speakers = false;
+  builtIn = null;
+  headsets = [];
+  frames.length = 0;
   Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia, getDisplayMedia }, configurable: true });
   HTMLMediaElement.prototype.play = vi.fn(async () => {});
 });
@@ -683,4 +693,152 @@ test("Escape closes the share menu", async () => {
   await screen.findByRole("menu", { name: "Share" });
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+/** The call shortcut was pressed, from any app. */
+const press = async (action: string) => act(async () => listeners.get("call-shortcut")!({ payload: action }));
+const live = (kind: string) =>
+  getUserMedia.mock.calls.filter((c) => (kind === "audio" ? c[0].audio : c[0].video)).length;
+
+test("hiding the call empties the window and turns off mic, camera and sound; showing it brings back all but the camera", async () => {
+  await start(riya(true));
+  await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
+  await userEvent.click(screen.getByRole("button", { name: "Turn your camera on" }));
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: true, cam: true }));
+  const tracks = await Promise.all(getUserMedia.mock.results.map(async (r) => (await r.value).getTracks()[0] as FakeTrack));
+  const audio = document.querySelector("audio")!;
+  expect(audio.muted).toBe(false);
+
+  await press("hide");
+  expect(document.body).not.toHaveTextContent("Riya");
+  expect(document.querySelector("button, video")).toBeNull();
+  expect(tracks.map((t) => t.readyState)).toEqual(["ended", "ended"]);
+  expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: false, cam: false });
+  // The same player, silenced: not a new one that has to start again.
+  expect(document.querySelector("audio")).toBe(audio);
+  expect(audio.muted).toBe(true);
+  expect(frames.at(-1)).toBe(true);
+  // No message on the movie: someone's looking.
+  expect(sent.filter((c) => c.type === "notify" && /hid/i.test(String(c.text)))).toEqual([]);
+
+  await press("hide");
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: true, cam: false }));
+  expect(audio.muted).toBe(false);
+  expect(frames.at(-1)).toBe(false);
+  expect(screen.getByRole("button", { name: "Turn your camera on" })).toBeInTheDocument();
+});
+
+test("nothing in the call brings it back while it's hidden, or turns the mic on", async () => {
+  await start(riya(false));
+  await press("hide");
+  emit(riya(true, true));
+  emit(riyaShares(true));
+  await press("mic");
+  expect(document.body).toHaveTextContent("");
+  expect(live("audio")).toBe(0);
+  // "Show call" in the main window does.
+  await act(async () => listeners.get("call-expand")!({ payload: null }));
+  expect(document.querySelector(".stage")).toHaveTextContent("Riya's screen");
+});
+
+test("a mic still being opened when the call is hidden doesn't stay on", async () => {
+  let open!: (s: FakeStream) => void;
+  getUserMedia.mockImplementationOnce(() => new Promise((r) => (open = r)));
+  await start();
+  await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalled());
+  await press("hide");
+  const track = new FakeTrack("audio");
+  await act(async () => open(new FakeStream([track])));
+  expect(track.readyState).toBe("ended");
+  expect(sent.some((c) => c.type === "set_call" && c.mic)).toBe(false);
+});
+
+test("a friend's video can be hidden just for you, and isn't asked for meanwhile", async () => {
+  class RO {
+    constructor(private f: ResizeObserverCallback) {}
+    observe() {
+      this.f([{ contentRect: { width: 320, height: 200 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    }
+    disconnect() {}
+  }
+  vi.stubGlobal("ResizeObserver", RO);
+  await start(riya(true));
+  await waitFor(() => expect(FakePC.all).toHaveLength(1));
+  const channel = FakePC.all[0].channels[0];
+  channel.readyState = "open";
+  channel.onopen?.();
+  const want = () => JSON.parse(channel.sent.at(-1)!).want;
+  expect(want().w).toBeGreaterThan(0);
+
+  const before = sent.length;
+  await userEvent.click(await screen.findByRole("button", { name: "Hide Riya's video" }));
+  expect(want()).toEqual({ w: 0, h: 0 });
+  expect(screen.getByText("Video hidden")).toBeInTheDocument();
+  expect(sent.length).toBe(before); // nobody's told
+
+  // Shrunk, their camera going off and on doesn't bring the call up.
+  await userEvent.click(screen.getByRole("button", { name: "Shrink the call" }));
+  emit(riya(false, true));
+  emit(riya(true, true));
+  expect(document.querySelector(".pill")).not.toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Expand the call" }));
+  await userEvent.click(screen.getByRole("button", { name: "Show Riya's video" }));
+  expect(want().w).toBeGreaterThan(0);
+});
+
+test("the movie is turned down while a friend talks, unless you'd rather not", async () => {
+  await start();
+  await waitFor(() => expect(FakePC.all).toHaveLength(1));
+  let level = 0.3;
+  FakePC.all[0].transceivers[0].receiver.getSynchronizationSources = () => [{ audioLevel: level }];
+  const ducks = () => sent.filter((c) => c.type === "duck").map((c) => c.on);
+  await waitFor(() => expect(ducks()).toEqual([true]), { timeout: 2000 });
+  level = 0;
+  await waitFor(() => expect(ducks()).toEqual([true, false]), { timeout: 3000 });
+  await userEvent.click(screen.getByRole("button", { name: "Expand the call" }));
+  await userEvent.click(screen.getByRole("button", { name: "Call settings" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Lower the movie while friends talk" }));
+  level = 0.3;
+  await new Promise((r) => setTimeout(r, 700));
+  expect(ducks()).toEqual([true, false]);
+});
+
+test("with a Bluetooth headset, the Mac's own mic is used, so the movie keeps its full sound", async () => {
+  builtIn = "MacBook Pro Microphone";
+  const enumerateDevices = vi.fn(async () => [
+    { kind: "audioinput", deviceId: "pods", label: "AirPods" },
+    { kind: "audioinput", deviceId: "mac", label: "MacBook Pro Microphone" },
+  ]);
+  Object.assign(navigator.mediaDevices, { enumerateDevices });
+  await start();
+  await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
+  expect(getUserMedia).toHaveBeenLastCalledWith({ audio: expect.objectContaining({ deviceId: { exact: "mac" } }) });
+});
+
+test("picking a headset's mic says what it does to the movie, and offers the Mac's", async () => {
+  headsets = ["AirPods"];
+  localStorage.setItem(CALL_KEY, JSON.stringify({ micId: "pods" }));
+  const pods = Object.assign(new FakeTrack("audio"), { label: "AirPods" });
+  getUserMedia.mockResolvedValueOnce(new FakeStream([pods]));
+  await start(riya(true));
+  await userEvent.click(await screen.findByRole("button", { name: "Turn your mic on" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Use the Mac's mic" }));
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+  expect(JSON.parse(localStorage.getItem(CALL_KEY)!).micId).toBe("");
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Use the Mac's mic" })).toBeNull());
+});
+
+test("a mic that's unplugged is replaced by the default one, not left off", async () => {
+  await start();
+  await userEvent.click(screen.getByRole("button", { name: "Turn your mic on" }));
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ mic: true }));
+  const mic = (await getUserMedia.mock.results[0].value).getTracks()[0] as FakeTrack;
+  const now = performance.now();
+  const clock = vi.spyOn(performance, "now").mockReturnValue(now + 60_000);
+  await act(async () => mic.onended?.());
+  clock.mockRestore();
+  await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "set_call", mic: true }));
 });

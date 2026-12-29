@@ -51,3 +51,16 @@ export function pickSpeaker(current: string | null, people: string[], talk: Map<
   }
   return best ?? (valid ? current : people[0]);
 }
+
+/** Talking this long turns the movie down (a cough doesn't)... */
+export const DUCK_AFTER_MS = 200;
+/** ...and it stays down this long after, so it doesn't pump between words. */
+export const DUCK_HOLD_MS = 1200;
+
+/** Is one of these people talking, rather than making a sound? */
+export function isSpeaking(talk: Map<string, Talk>, people: string[], now: number): boolean {
+  return people.some((id) => {
+    const t = talk.get(id);
+    return !!t && t.last === now && now - t.since >= DUCK_AFTER_MS;
+  });
+}

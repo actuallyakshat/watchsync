@@ -1,6 +1,6 @@
 import { FakePC, FakeTrack, installFakeRtc } from "../test/fakeRtc";
 import { vi } from "vitest";
-import { GRACE_MS, MAX_VIDEO_BITRATE, MIN_VIDEO_BITRATE, Mesh, RETRY_MS, SCREEN_BITRATE, encodingFor, richOpus, roundSize, type SignalData } from "./mesh";
+import { DUO_VIDEO_BITRATE, GRACE_MS, MAX_VIDEO_BITRATE, MIN_VIDEO_BITRATE, Mesh, RESTART_ICE_MS, RETRY_MS, SCREEN_BITRATE, encodingFor, richOpus, roundSize, type SignalData } from "./mesh";
 
 beforeEach(() => {
   installFakeRtc();
@@ -411,4 +411,57 @@ test("screen-share tracks don't bump the voice stream's version and attach befor
   expect(ofB.version).toBe(voiceBefore);
   expect(ofB.screenVersion).toBeGreaterThan(screenBefore);
   expect(pa.remoteSends).toEqual([true, true, true, false]);
+});
+
+test("a new connection to someone asks for their video at the size it's shown", async () => {
+  const r = room(["a", "b"]);
+  r.meshes.get("b")!.setTrack("video", new FakeTrack("video") as unknown as MediaStreamTrack);
+  await connect(r);
+  FakePC.openChannels(FakePC.all[0], FakePC.all[1]);
+  r.meshes.get("a")!.setWanted("b", { w: 0, h: 0 }); // hidden
+  r.meshes.get("a")!.setConfig({ iceServers: [] }); // starts over
+  await r.deliver();
+  const [pa, pb] = FakePC.all.filter((pc) => !pc.closed).sort((x, y) => y.channels.length - x.channels.length);
+  FakePC.openChannels(pa, pb);
+  await r.deliver();
+  const sending = [pa, pb].map((pc) => pc.transceivers[1].sender).find((s) => s.track)!;
+  expect(sending.params.encodings[0].active).toBe(false);
+});
+
+test("a path that goes quiet is looked for again soon, but not over a blink", async () => {
+  const r = room(["a", "b"]);
+  await connect(r);
+  const [pa] = FakePC.all;
+  const be = (state: string) => {
+    pa.connectionState = state;
+    pa.onconnectionstatechange?.();
+  };
+  be("disconnected");
+  vi.advanceTimersByTime(RESTART_ICE_MS - 100);
+  be("connected");
+  vi.advanceTimersByTime(RESTART_ICE_MS);
+  expect(pa.restarts).toBe(0);
+  be("disconnected");
+  vi.advanceTimersByTime(RESTART_ICE_MS);
+  expect(pa.restarts).toBe(1);
+});
+
+test("with two people and a direct link the camera gets more bandwidth; not relayed, nor with three", async () => {
+  const r = room(["a", "b"]);
+  const a = r.meshes.get("a")!;
+  a.setTrack("video", new FakeTrack("video") as unknown as MediaStreamTrack);
+  await connect(r);
+  const sender = FakePC.all[0].transceivers[1].sender;
+  const bitrate = async (type: string) => {
+    FakePC.candidateType = type;
+    await a.paths();
+    await r.deliver();
+    return sender.params.encodings[0].maxBitrate;
+  };
+  expect(await bitrate("host")).toBe(DUO_VIDEO_BITRATE);
+  expect(await bitrate("relay")).toBe(MAX_VIDEO_BITRATE);
+  expect(await bitrate("host")).toBe(DUO_VIDEO_BITRATE);
+  a.sync(["b", "c"]);
+  await r.deliver();
+  expect(sender.params.encodings[0].maxBitrate).toBe(MAX_VIDEO_BITRATE);
 });

@@ -38,19 +38,30 @@ function run(sound: (t: number) => number, seconds: number, bytes: Uint8Array = 
 }
 const rms = (x: number[]) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length);
 
-// (A proper generator: a weak one repeats, which sounds like a tone.)
-let seed = 1;
-const hiss = () => {
-  seed = (seed + 0x6d2b79f5) | 0;
-  let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
-  return (((x ^ (x >>> 14)) >>> 0) / 2 ** 31 - 1) * 0.02;
-};
+/** A fan: low rumbling noise. */
+function fan() {
+  let seed = 1;
+  let low = 0;
+  return () => {
+    seed = (seed * 48271) % 2147483647;
+    low = low * 0.95 + (seed / 2147483647 - 0.5) * 0.02;
+    return low;
+  };
+}
+const voice = (t: number) =>
+  0.1 * Math.max(0, Math.sin(2 * Math.PI * 3 * t)) ** 0.5 * [1, 2, 3, 4, 5].reduce((a, h) => a + Math.sin(2 * Math.PI * 180 * h * t) / h, 0);
 
-test("steady noise is nearly gone once it has listened for a moment", () => {
-  const out = run(hiss, 3);
+test("a fan is gone, and a voice is still there", () => {
+  const noise = fan();
+  const out = run(noise, 2);
   expect(posted).toEqual([{ ready: true }]);
-  expect(rms(out.slice(2 * RATE))).toBeLessThan(rms(Array.from({ length: RATE }, hiss)) * 0.15);
+  const before = fan();
+  expect(rms(out.slice(RATE))).toBeLessThan(rms(Array.from({ length: RATE }, before)) * 0.05);
+
+  const under = fan();
+  const both = run((t) => voice(t) + under(), 2);
+  const alone = Array.from({ length: RATE }, (_, i) => voice(1 + i / RATE));
+  expect(rms(both.slice(RATE)) / rms(alone)).toBeGreaterThan(0.7);
 });
 
 test("turned off, or where it can't run, the sound passes unchanged, 10 ms late", () => {

@@ -164,6 +164,7 @@ export type Command =
   | { type: "set_call"; mic: boolean; cam: boolean; screen: boolean }
   | { type: "signal"; to: string; data: unknown }
   | { type: "notify"; text: string }
+  | { type: "duck"; on: boolean }
   | { type: "toggle_fullscreen" }
   | { type: "leave" };
 
@@ -183,10 +184,15 @@ export const installCroc = () => invoke<void>("install_croc");
 export const showCall = () => invoke<void>("show_call");
 /** True if sound is coming out of speakers (null: can't tell). */
 export const outputIsSpeakers = () => invoke<boolean | null>("output_is_speakers");
-export const setCallShortcuts = (mic: string, cam: string) => invoke<void>("set_call_shortcuts", { mic, cam });
+/** The Mac's own mic, if the default one is a Bluetooth headset's that sound
+ * is playing on (using that one drops the headset to phone quality). */
+export const builtInMicForBluetooth = () => invoke<string | null>("built_in_mic_for_bluetooth");
+export const bluetoothMics = () => invoke<string[]>("bluetooth_mics");
+export const setCallShortcuts = (mic: string, cam: string, hide: string) => invoke<void>("set_call_shortcuts", { mic, cam, hide });
+export type CallShortcut = "mic" | "cam" | "hide";
 /** A call shortcut was pressed, anywhere on the Mac. */
-export const onCallShortcut = (f: (action: "mic" | "cam") => void): Promise<UnlistenFn> =>
-  listen<"mic" | "cam">("call-shortcut", (e) => f(e.payload));
+export const onCallShortcut = (f: (action: CallShortcut) => void): Promise<UnlistenFn> =>
+  listen<CallShortcut>("call-shortcut", (e) => f(e.payload));
 export const onSnapshot = (f: (s: Snapshot) => void): Promise<UnlistenFn> =>
   listen<Snapshot>("snapshot", (e) => f(e.payload));
 export const onSignal = (f: (s: SignalIn) => void): Promise<UnlistenFn> =>

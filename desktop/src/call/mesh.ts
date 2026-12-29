@@ -26,8 +26,9 @@
 import { Link, RETRY_MS, type Kind, type Path, type Remote, type Send, type SignalData } from "./link";
 import { ICE_SERVERS, roundSize, type Size } from "./media";
 
-export { RETRY_MS, type Kind, type Path, type Remote, type SignalData } from "./link";
+export { RESTART_ICE_MS, RETRY_MS, type Kind, type Path, type Remote, type SignalData } from "./link";
 export {
+  DUO_VIDEO_BITRATE,
   encodingFor,
   ICE_SERVERS,
   MAX_VIDEO_BITRATE,
@@ -63,6 +64,9 @@ export class Mesh {
   private links = new Map<string, Link>();
   private tracks: Record<Kind, MediaStreamTrack | null> = { audio: null, video: null, screen: null, screenAudio: null };
   private leaving = new Map<string, ReturnType<typeof setTimeout>>();
+  /** How big each person is shown. Outlives their connection, so a new one
+   * (after a network change) asks for the same. */
+  private wanted = new Map<string, Size>();
   private early: [string, SignalData][] = [];
   /** Signals are handled one at a time, in order: a candidate must not
    * overtake the offer it belongs to. */
@@ -121,6 +125,8 @@ export class Mesh {
           this.leaving.delete(id);
           this.links.get(id)?.close();
           this.links.delete(id);
+          this.wanted.delete(id);
+          this.setDuo();
           this.onChange();
         }, GRACE_MS),
       );
@@ -167,7 +173,9 @@ export class Mesh {
   /** How big we're showing this person's video, in device pixels (0×0:
    * not at all). They scale what they send to match. */
   setWanted(id: string, size: Size) {
-    this.links.get(id)?.want(roundSize(size));
+    const want = roundSize(size);
+    this.wanted.set(id, want);
+    this.links.get(id)?.want(want);
   }
 
   /** Send this track to everyone (null = stop sending). */
@@ -186,6 +194,7 @@ export class Mesh {
 
   close() {
     this.early = [];
+    this.wanted.clear();
     this.closeLinks();
     this.myId = "";
   }
@@ -210,7 +219,15 @@ export class Mesh {
       };
       link = new Link(id, this.myId < id, this.config, this.signal, this.onChange, (k) => this.tracks[k], retryAfter, restart);
       this.links.set(id, link);
+      const want = this.wanted.get(id);
+      if (want) link.want(want);
+      this.setDuo();
     }
     return link;
+  }
+
+  /** With one friend, their picture gets the bandwidth of the rest. */
+  private setDuo() {
+    for (const link of this.links.values()) link.setDuo(this.links.size === 1);
   }
 }

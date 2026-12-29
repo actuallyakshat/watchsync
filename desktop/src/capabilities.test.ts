@@ -40,6 +40,8 @@ const needs: [RegExp, string[]][] = [
   [/\bstartResizeDragging\(/, ["core:window:allow-start-resize-dragging"]],
   [/\.setSize\(/, ["core:window:allow-set-size"]],
   [/\.setPosition\(/, ["core:window:allow-set-position"]],
+  [/\.setIgnoreCursorEvents\(/, ["core:window:allow-set-ignore-cursor-events"]],
+  [/\.setShadow\(/, ["core:window:allow-set-shadow"]],
   [/\bonResized\(/, ["core:default", "core:window:default"]],
   [/\blisten\(/, ["core:default", "core:event:default"]],
 ];

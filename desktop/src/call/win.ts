@@ -10,6 +10,18 @@ export async function setWindowSize(width: number, height: number) {
   }
 }
 
+/** While the call is hidden its window is empty: let clicks through to what's
+ * under it, and drop its shadow. (Kept open rather than closed, so WebKit
+ * doesn't suspend the call.) */
+export async function setWindowHidden(hidden: boolean) {
+  try {
+    const w = getCurrentWindow();
+    await Promise.all([w.setIgnoreCursorEvents(hidden), w.setShadow(!hidden)]);
+  } catch (e) {
+    console.warn("couldn't hide the call window's frame", e);
+  }
+}
+
 export function startResize() {
   void getCurrentWindow()
     .startResizeDragging("SouthEast")

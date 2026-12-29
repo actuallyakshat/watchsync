@@ -18,6 +18,8 @@ export interface CallPrefs {
   shareVolumes: Record<string, number>;
   /** Share your Mac's sound along with your screen (off until you choose). */
   shareSound: boolean;
+  /** Turn the movie down while a friend talks. */
+  duck: boolean;
   /** Chosen devices ("" = the system default). */
   micId: string;
   camId: string;
@@ -40,6 +42,7 @@ export const DEFAULT_PREFS: CallPrefs = {
   volumes: {},
   shareVolumes: {},
   shareSound: false,
+  duck: true,
   micId: "",
   camId: "",
   speakerId: "",
@@ -65,6 +68,7 @@ export function loadPrefs(): CallPrefs {
       volumes: volumes(p.volumes),
       shareVolumes: volumes(p.shareVolumes),
       shareSound: p.shareSound === true,
+      duck: p.duck !== false,
       micId: typeof p.micId === "string" ? p.micId : "",
       camId: typeof p.camId === "string" ? p.camId : "",
       speakerId: typeof p.speakerId === "string" ? p.speakerId : "",

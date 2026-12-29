@@ -18,6 +18,10 @@ export function CallSettings({
   onVoices,
   onDevice,
   onSpeaker,
+  headsetMic,
+  onDuck,
+  friends,
+  onVolume,
   onForceRelay,
   onMicInput,
   micMeter,
@@ -29,6 +33,11 @@ export function CallSettings({
   onVoices: (v: number) => void;
   onDevice: (kind: Kind, id: string) => void;
   onSpeaker: (id: string) => void;
+  /** The mic in use is a Bluetooth headset's. */
+  headsetMic: boolean;
+  onDuck: (on: boolean) => void;
+  friends: { id: string; name: string; volume: number }[];
+  onVolume: (name: string, v: number) => void;
   onForceRelay: (on: boolean) => void;
   onMicInput: (s: MicSettings) => void;
   /** Live input level and gate state; "unprocessed" if the mic is sent as
@@ -65,6 +74,16 @@ export function CallSettings({
     <div className="call-settings" role="dialog" aria-label="Call settings">
       {select("Camera", "videoinput", prefs.camId, (id) => onDevice("video", id))}
       {select("Microphone", "audioinput", prefs.micId, (id) => onDevice("audio", id))}
+      {headsetMic && (
+        <p className="call-hint warn">
+          This headset's mic makes everything you hear, the movie too, sound like a phone call.
+          {prefs.micId && (
+            <button className="call-link" onClick={() => onDevice("audio", "")}>
+              Use the Mac's mic
+            </button>
+          )}
+        </p>
+      )}
       <MicInput settings={prefs.micInput} onChange={onMicInput} meter={micMeter} />
       {CAN_PICK_SPEAKER && select("Speaker", "audiooutput", prefs.speakerId, onSpeaker)}
       <label className="call-setting">
@@ -78,6 +97,24 @@ export function CallSettings({
           onChange={(e) => onVoices(Number(e.target.value))}
           aria-label="Voices volume"
         />
+      </label>
+      {friends.map((f) => (
+        <label key={f.id} className="call-setting friend">
+          <span>{f.name}</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={f.volume}
+            onChange={(e) => onVolume(f.name, Number(e.target.value))}
+            aria-label={`How loud ${f.name} is`}
+          />
+        </label>
+      ))}
+      <label className="call-check">
+        <input type="checkbox" checked={prefs.duck} onChange={(e) => onDuck(e.target.checked)} />
+        Lower the movie while friends talk
       </label>
       <details className="call-trouble">
         <summary>Troubleshooting</summary>
@@ -149,6 +186,10 @@ function MicInput({
       <p className="call-hint">Keeps typing, clicks and background noise out. Your voice opens it.</p>
       {s.suppress && (
         <>
+          <label className="call-check">
+            <input type="checkbox" checked={s.denoise} onChange={(e) => set({ denoise: e.target.checked })} />
+            Remove noise while you talk too
+          </label>
           <label className="call-check">
             <input type="checkbox" checked={s.auto} onChange={(e) => set({ auto: e.target.checked })} />
             Set sensitivity automatically

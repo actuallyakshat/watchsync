@@ -3,7 +3,7 @@ import { cleanName, MAX_NAME } from "../name";
 import type { PlayerSetup } from "../api";
 import type { UpdateState } from "../update";
 import { CheckIcon } from "./Icons";
-import { DEFAULT_SHORTCUTS, fromEvent, label, type Shortcuts } from "../shortcuts";
+import { DEFAULT_SHORTCUTS, fromEvent, label, TRIPLE_SHIFT, type Shortcuts } from "../shortcuts";
 import { useInstallAction } from "../useInstallAction";
 
 interface Props {
@@ -207,6 +207,9 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
   const [recording, setRecording] = useState<keyof Shortcuts | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /** Shift taps so far while recording, with nothing in between. */
+  const shifts = useRef(0);
+
   const change = async (next: Shortcuts) => {
     try {
       await onChange(next);
@@ -220,6 +223,14 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
     if (recording !== which) return;
     e.preventDefault();
     if (e.key === "Escape") return setRecording(null);
+    if (which === "hide" && !e.repeat) {
+      shifts.current = e.key === "Shift" ? shifts.current + 1 : 0;
+      const choice = shifts.current === 3 ? TRIPLE_SHIFT : e.key === "Backspace" || e.key === "Delete" ? "" : null;
+      if (choice !== null) {
+        setRecording(null);
+        return void change({ ...shortcuts, hide: choice });
+      }
+    }
     const shortcut = fromEvent(e.nativeEvent);
     if (!shortcut) return; // still holding modifiers
     setRecording(null);
@@ -229,7 +240,10 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
   const field = (which: keyof Shortcuts, what: string) => (
     <button
       className={`shortcut ${recording === which ? "recording" : ""}`}
-      onClick={() => setRecording(recording === which ? null : which)}
+      onClick={() => {
+        shifts.current = 0;
+        setRecording(recording === which ? null : which);
+      }}
       onKeyDown={record(which)}
       onBlur={() => setRecording(null)}
       aria-label={`${what} shortcut`}
@@ -238,12 +252,16 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
     </button>
   );
 
-  const isDefault = shortcuts.mic === DEFAULT_SHORTCUTS.mic && shortcuts.cam === DEFAULT_SHORTCUTS.cam;
+  const isDefault = shortcuts.mic === DEFAULT_SHORTCUTS.mic && shortcuts.cam === DEFAULT_SHORTCUTS.cam && shortcuts.hide === DEFAULT_SHORTCUTS.hide;
   return (
     <section className="setting" aria-labelledby="shortcuts-head">
       <div className="setting-text">
         <h2 id="shortcuts-head">Call shortcuts</h2>
         <p>Turn your mic and camera on or off from any app, even with the movie fullscreen. They only work while you're in a room.</p>
+        <p>
+          <b>Hide call</b> clears the call off your screen at once, with your mic, your camera and friends' sound off. Do it
+          again to bring it back; your camera stays off. {recording === "hide" ? "Press Shift three times or a shortcut. Delete turns it off." : "Press Shift three times quickly, or pick your own keys. Typing capitals doesn't set it off."}
+        </p>
         {error && (
           <p className="setting-error" role="alert">
             {error}
@@ -256,6 +274,9 @@ function ShortcutsSection({ shortcuts, onChange }: { shortcuts: Shortcuts; onCha
         </label>
         <label>
           Camera {field("cam", "Camera")}
+        </label>
+        <label>
+          Hide call {field("hide", "Hide call")}
         </label>
         {!isDefault && (
           <button className="link" onClick={() => void change(DEFAULT_SHORTCUTS)}>
