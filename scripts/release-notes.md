@@ -1,5 +1,10 @@
 Watch the same movie with friends on separate Macs, in sync. Everyone plays their own copy; pause, play or seek on any Mac and it happens for everyone. No accounts.
 
+## New in 0.8.2: in-app mpv repair
+
+- **Built-in mpv repair**: if `mpv` crashes right after launch (for example, after an interrupted Homebrew upgrade leaves libraries like `ffmpeg` out of step), WatchSync now explains what happened and offers a **Fix mpv** button. With your go-ahead, it updates `mpv` and its outdated libraries with Homebrew (falling back to reinstalling `mpv` if needed) and reopens your movie automatically.
+- **Real error details**: WatchSync now keeps `mpv`'s startup error output instead of hiding it, with a collapsible **Technical details** section and **Copy details** button if the issue needs a closer look.
+
 ## New in 0.8.1
 
 - **Fixed reassigning call shortcuts**: clicking a shortcut button in Settings now captures key presses reliably on macOS (including **Mic**, **Camera**, and **Hide call**), and combinations like `Shift+Space` or `Shift+Arrow` no longer control movie playback while recording.
