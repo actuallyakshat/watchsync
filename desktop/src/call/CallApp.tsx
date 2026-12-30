@@ -27,6 +27,7 @@ import {
   StopShareIcon,
   VolumeIcon,
 } from "../components/Icons";
+import { resumeSharedAudio } from "./audioContext";
 import { capture, deviceError, meter, RemoteAudio, SILENT, type Meter } from "./callMedia";
 import { CallSettings } from "./CallSettings";
 import { filmstripSide, gridFit, GAP, pickStage, tileKey, type Box, type TileKind, type TileRef } from "./layout";
@@ -677,6 +678,7 @@ export function CallApp() {
   }, [remotes]);
   const hearCall = () => {
     // Inside the click, so WebKit counts it as permission to play sound.
+    resumeSharedAudio();
     for (const a of audios.current) void a.play().catch(() => {});
     setBlocked(false);
   };
@@ -701,6 +703,7 @@ export function CallApp() {
         volume={prefs.voices * volumeOf(lastNames.current.get(r.id))}
         muted={silenced}
         sinkId={prefs.speakerId}
+        boost
       />
       {/* Their shared screen's sound (silent unless they share it). */}
       <RemoteAudio

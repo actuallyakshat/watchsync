@@ -3,7 +3,7 @@
 // the big spot (or unpin it), hide their camera, and set how loud it is.
 import { useEffect, useRef } from "react";
 import { EyeIcon, EyeOffIcon, MicIcon, PinIcon, ShareScreenIcon, VolumeIcon } from "../components/Icons";
-import { pathLabel } from "./callMedia";
+import { MAX_VOICE_VOLUME, pathLabel } from "./callMedia";
 import type { TileKind } from "./layout";
 import type { Remote, Size } from "./mesh";
 
@@ -67,7 +67,7 @@ export function Tile({
   onPin?: () => void;
   /** Clicking the tile: bring it to the big spot. */
   onPick?: () => void;
-  /** Their voice, or their screen's sound (0–1). */
+  /** Their voice (0–3, where 1 = 100%), or their screen's sound (0–1). */
   volume?: number;
   onVolume?: (v: number) => void;
   /** How big this is shown, in device pixels (0×0 once gone). */
@@ -149,12 +149,15 @@ export function Tile({
       {(onPin || onVolume || onSeen) && (
         <div className="tile-actions" onClick={(e) => e.stopPropagation()}>
           {onVolume && (
-            <label className="tile-volume" data-tip={screen ? `Sound from ${label}` : `${person.name}'s voice`}>
+            <label
+              className="tile-volume"
+              data-tip={screen ? `Sound from ${label}` : `${person.name}'s voice (${Math.round((volume ?? 1) * 100)}%)`}
+            >
               <VolumeIcon />
               <input
                 type="range"
                 min={0}
-                max={1}
+                max={screen ? 1 : MAX_VOICE_VOLUME}
                 step={0.05}
                 value={volume ?? 1}
                 onChange={(e) => onVolume(Number(e.target.value))}

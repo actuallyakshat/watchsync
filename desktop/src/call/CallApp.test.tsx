@@ -308,6 +308,10 @@ test("voices and each friend have their own volume, remembered", async () => {
   expect(JSON.parse(localStorage.getItem(CALL_KEY)!).volumes).toEqual({ Riya: 0 });
   fireEvent.change(screen.getByRole("slider", { name: "Riya's volume" }), { target: { value: "0.5" } });
   await waitFor(() => expect(document.querySelector("audio")!.volume).toBeCloseTo(0.45));
+  fireEvent.change(screen.getByRole("slider", { name: "How loud Riya is" }), { target: { value: "2.2" } });
+  expect(JSON.parse(localStorage.getItem(CALL_KEY)!).volumes).toEqual({ Riya: 2.2 });
+  expect(screen.getByText("220%")).toBeInTheDocument();
+  expect(document.querySelector("audio")!.volume).toBe(1);
 });
 
 test("the call can relay through iroh, on its own or when forced, and says when it does", async () => {

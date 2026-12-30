@@ -1,3 +1,4 @@
+import { MAX_VOICE_VOLUME } from "./callMedia";
 import { DEFAULT_MIC, type MicSettings } from "./micChain";
 
 // Call settings remembered on this Mac. The mic starts off the first time;
@@ -11,7 +12,7 @@ export interface CallPrefs {
   layout: "speaker" | "grid";
   /** Size of the expanded call window (logical pixels). */
   size: { width: number; height: number };
-  /** Everyone's voices (0–1), and per person, by name. */
+  /** Everyone's voices (0–3, where 1 = 100%), and per person, by name. */
   voices: number;
   volumes: Record<string, number>;
   /** How loud each friend's shared sound plays (0–1), by name. */
@@ -64,9 +65,9 @@ export function loadPrefs(): CallPrefs {
       hideSelf: p.hideSelf === true,
       layout: p.layout === "grid" ? "grid" : "speaker",
       size,
-      voices: volume(p.voices),
-      volumes: volumes(p.volumes),
-      shareVolumes: volumes(p.shareVolumes),
+      voices: voiceVolume(p.voices),
+      volumes: volumes(p.volumes, voiceVolume),
+      shareVolumes: volumes(p.shareVolumes, shareVolume),
       shareSound: p.shareSound === true,
       duck: p.duck !== false,
       micId: typeof p.micId === "string" ? p.micId : "",
@@ -104,7 +105,8 @@ function micSettings(m: unknown): MicSettings {
   };
 }
 
-const volumes = (o: unknown): Record<string, number> =>
-  Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).map(([k, v]) => [k, volume(v)]));
-const volume = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? clamp(v, 0, 1) : 1);
+const volumes = (o: unknown, parse: (v: unknown) => number): Record<string, number> =>
+  Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).map(([k, v]) => [k, parse(v)]));
+const voiceVolume = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? clamp(v, 0, MAX_VOICE_VOLUME) : 1);
+const shareVolume = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? clamp(v, 0, 1) : 1);
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));

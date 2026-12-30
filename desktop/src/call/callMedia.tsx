@@ -1,8 +1,8 @@
 // Audio/video helpers for the call window: device capture, error copy,
 // local mic metering, remote audio playback, and connection path labels.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { builtInMicForBluetooth } from "../api";
-import { CALL_SAMPLE_RATE } from "./audioContext";
+import { acquireAudioContext, CALL_SAMPLE_RATE, type SharedAudio } from "./audioContext";
 import type { Kind, Path } from "./mesh";
 import { micConstraints, type MicSettings } from "./micChain";
 
@@ -12,10 +12,35 @@ export const VIDEO: MediaTrackConstraints = {
   frameRate: { ideal: 30, max: 30 },
 };
 
+/** Max value for the Voices and per-friend volume sliders (300%). */
+export const MAX_VOICE_VOLUME = 3;
+/** Safety cap when multiplying master Voices and a friend's slider together. */
+export const MAX_VOICE_GAIN = 4;
+
+/** Gentle leveler on incoming voices. By WebKit/CoreAudio's automatic makeup
+ * gain curve, −15 dB / 2.5:1 adds ~+5.4 dB to quiet speech while leaving
+ * already-loud speech near its original level. */
+export const VOICE_LEVELER = { threshold: -15, knee: 20, ratio: 2.5, attack: 0.005, release: 0.15 };
+/** Safety limiter after gain so boosting past 100% never clips or crackles. */
+export const VOICE_LIMITER = { threshold: -2, knee: 4, ratio: 20, attack: 0.002, release: 0.08 };
+
 /** Choosing where call sound plays needs setSinkId, which WebKit may lack. */
 export const CAN_PICK_SPEAKER = typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 
-/** Plays one person's voice, or their shared screen's sound. */
+function configureCompressor(node: DynamicsCompressorNode, p: typeof VOICE_LEVELER, time: number) {
+  node.threshold.setValueAtTime(p.threshold, time);
+  node.knee.setValueAtTime(p.knee, time);
+  node.ratio.setValueAtTime(p.ratio, time);
+  node.attack.setValueAtTime(p.attack, time);
+  node.release.setValueAtTime(p.release, time);
+}
+
+/** Plays one person's voice, or their shared screen's sound.
+ * When `boost` is set, voice audio runs through the shared 48 kHz AudioContext
+ * with a gentle leveler, gain up to 300% (capped at 4×), and a safety limiter;
+ * the `<audio>` element stays attached and muted so WebKit keeps decoding the
+ * WebRTC stream, and unmutes automatically if Web Audio is unavailable or
+ * suspended. */
 export function RemoteAudio({
   stream,
   version,
@@ -24,6 +49,7 @@ export function RemoteAudio({
   volume,
   muted,
   sinkId,
+  boost = false,
 }: {
   stream: MediaStream;
   version: number;
@@ -33,29 +59,137 @@ export function RemoteAudio({
   /** The call is hidden: nobody is heard. */
   muted: boolean;
   sinkId: string;
+  /** Level and allow boosting above 100% (used for voices, not shared sound). */
+  boost?: boolean;
 }) {
   const el = useRef<HTMLAudioElement>(null);
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const boostedRef = useRef(false);
+  const failedRef = useRef(false);
+  const applyGainRef = useRef<((immediate?: boolean) => void) | null>(null);
+  const [retry, setRetry] = useState(0);
+
+  const syncElement = () => {
+    const a = el.current;
+    if (!a) return;
+    a.volume = Math.min(1, Math.max(0, volumeRef.current));
+    a.muted = mutedRef.current || boostedRef.current;
+  };
+
   useEffect(() => {
-    if (el.current) el.current.volume = Math.min(1, Math.max(0, volume));
-  }, [volume]);
-  // React sets `muted` only when it creates the element.
-  useEffect(() => {
-    if (el.current) el.current.muted = muted;
-  }, [muted]);
+    syncElement();
+    applyGainRef.current?.(muted);
+  }, [volume, muted]);
+
   useEffect(() => {
     const a = el.current;
     if (CAN_PICK_SPEAKER && a && typeof a.setSinkId === "function") void a.setSinkId(sinkId).catch(() => {});
   }, [sinkId]);
+
   useEffect(() => {
     const a = el.current;
     if (!a) return;
     audios.add(a);
+    const onPlay = () => {
+      if (failedRef.current) {
+        failedRef.current = false;
+        setRetry((n) => n + 1);
+      }
+    };
+    a.addEventListener?.("play", onPlay);
     if (a.srcObject !== stream) a.srcObject = stream;
     a.play().catch((e: unknown) => {
       if (e instanceof DOMException && e.name === "NotAllowedError") onBlocked();
     });
-    return () => void audios.delete(a);
+    return () => {
+      a.removeEventListener?.("play", onPlay);
+      audios.delete(a);
+    };
   }, [stream, version, audios, onBlocked]);
+
+  const audioTrackId = stream.getAudioTracks()[0]?.id ?? null;
+  const needsElSink = Boolean(
+    sinkId && CAN_PICK_SPEAKER && !(typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype),
+  );
+
+  useEffect(() => {
+    if (!boost || !audioTrackId || needsElSink) {
+      boostedRef.current = false;
+      failedRef.current = false;
+      syncElement();
+      return;
+    }
+    let cancelled = false;
+    let shared: SharedAudio | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
+    let leveler: DynamicsCompressorNode | null = null;
+    let gain: GainNode | null = null;
+    let limiter: DynamicsCompressorNode | null = null;
+    let running = false;
+
+    const applyGain = (immediate = false) => {
+      if (!shared || !gain) return;
+      const target = !running || mutedRef.current ? 0 : Math.min(MAX_VOICE_GAIN, Math.max(0, volumeRef.current));
+      const now = shared.ctx.currentTime;
+      if (immediate || target === 0) gain.gain.setValueAtTime(target, now);
+      else gain.gain.setTargetAtTime(target, now, 0.02);
+    };
+
+    void acquireAudioContext()
+      .then((audio) => {
+        if (!audio) return;
+        if (cancelled) return audio.release();
+        shared = audio;
+        failedRef.current = false;
+        const { ctx } = audio;
+        source = ctx.createMediaStreamSource(stream);
+        gain = ctx.createGain();
+        if (typeof ctx.createDynamicsCompressor === "function") {
+          leveler = ctx.createDynamicsCompressor();
+          configureCompressor(leveler, VOICE_LEVELER, ctx.currentTime);
+          limiter = ctx.createDynamicsCompressor();
+          configureCompressor(limiter, VOICE_LIMITER, ctx.currentTime);
+          source.connect(leveler).connect(gain).connect(limiter).connect(ctx.destination);
+        } else {
+          source.connect(gain).connect(ctx.destination);
+        }
+        running = audio.running();
+        boostedRef.current = running;
+        applyGainRef.current = applyGain;
+        applyGain(true);
+        syncElement();
+        audio.onRunning((isRunning) => {
+          if (cancelled) return;
+          running = isRunning;
+          boostedRef.current = isRunning;
+          applyGain(true);
+          syncElement();
+        });
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        console.warn("playing voice without boost:", e);
+        failedRef.current = true;
+        boostedRef.current = false;
+        syncElement();
+      });
+
+    return () => {
+      cancelled = true;
+      applyGainRef.current = null;
+      boostedRef.current = false;
+      source?.disconnect?.();
+      leveler?.disconnect?.();
+      gain?.disconnect?.();
+      limiter?.disconnect?.();
+      shared?.release();
+      syncElement();
+    };
+  }, [boost, stream, audioTrackId, needsElSink, retry]);
+
   return <audio ref={el} autoPlay muted={muted} />;
 }
 

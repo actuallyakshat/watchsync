@@ -1,8 +1,9 @@
-// One shared 48 kHz AudioContext for the call window (used by both the mic
-// chain and shared Mac sound). WebKit on macOS shares one GPU audio engine
-// across the window; opening a second AudioContext — especially at a different
-// hardware sample rate like 44.1 kHz alongside the 48 kHz mic chain — can
-// wedge WebKit's audio unit into silence or white noise until restart.
+// One shared 48 kHz AudioContext for the call window (used by the mic chain,
+// shared Mac sound, and natural voice boost on playback). WebKit on macOS
+// shares one GPU audio engine across the window; opening a second AudioContext
+// — especially at a different hardware sample rate like 44.1 kHz alongside
+// the 48 kHz mic chain — can wedge WebKit's audio unit into silence or white
+// noise until restart.
 
 export const CALL_SAMPLE_RATE = 48000;
 const START_TIMEOUT_MS = 800;
@@ -84,23 +85,33 @@ function getOrCreate(): State {
   return s;
 }
 
-/** Acquire the call window's shared 48 kHz AudioContext and ensure `moduleUrl`
- * is registered on it. Caller must call `release()` when done. */
-export async function acquireAudioContext(moduleUrl: URL): Promise<SharedAudio | null> {
-  if (typeof AudioContext === "undefined" || typeof AudioWorkletNode === "undefined") return null;
+/** Ask WebKit to resume the shared context (call inside a user gesture). */
+export function resumeSharedAudio() {
+  if (shared && shared.ctx.state !== "running" && shared.ctx.state !== "closed") {
+    void shared.ctx.resume().catch(() => {});
+  }
+}
+
+/** Acquire the call window's shared 48 kHz AudioContext, and register
+ * `moduleUrl` on it when provided. Caller must call `release()` when done. */
+export async function acquireAudioContext(moduleUrl?: URL): Promise<SharedAudio | null> {
+  if (typeof AudioContext === "undefined") return null;
+  if (moduleUrl && typeof AudioWorkletNode === "undefined") return null;
   const s = getOrCreate();
   s.refs++;
   try {
-    const key = moduleUrl.href;
-    let loading = s.modules.get(key);
-    if (!loading) {
-      loading = s.ctx.audioWorklet.addModule(moduleUrl).catch((e) => {
-        s.modules.delete(key);
-        throw e;
-      });
-      s.modules.set(key, loading);
+    if (moduleUrl) {
+      const key = moduleUrl.href;
+      let loading = s.modules.get(key);
+      if (!loading) {
+        loading = s.ctx.audioWorklet.addModule(moduleUrl).catch((e) => {
+          s.modules.delete(key);
+          throw e;
+        });
+        s.modules.set(key, loading);
+      }
+      await loading;
     }
-    await loading;
     if (s.ctx.state !== "running") {
       await Promise.race([s.ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, START_TIMEOUT_MS))]);
     }

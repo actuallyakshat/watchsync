@@ -1,7 +1,7 @@
 // Call settings dialog: camera, mic (with live meter and voice gate),
 // speaker (where supported), voices volume, and connection troubleshooting.
 import { useEffect, useRef, useState } from "react";
-import { CAN_PICK_SPEAKER, pathLabel } from "./callMedia";
+import { CAN_PICK_SPEAKER, MAX_VOICE_VOLUME, pathLabel } from "./callMedia";
 import type { Kind, Path } from "./mesh";
 import type { MicSettings } from "./micChain";
 import type { CallPrefs } from "./prefs";
@@ -86,30 +86,32 @@ export function CallSettings({
       )}
       <MicInput settings={prefs.micInput} onChange={onMicInput} meter={micMeter} />
       {CAN_PICK_SPEAKER && select("Speaker", "audiooutput", prefs.speakerId, onSpeaker)}
-      <label className="call-setting">
+      <label className="call-setting range">
         <span>Voices</span>
         <input
           type="range"
           min={0}
-          max={1}
+          max={MAX_VOICE_VOLUME}
           step={0.05}
           value={prefs.voices}
           onChange={(e) => onVoices(Number(e.target.value))}
           aria-label="Voices volume"
         />
+        <output className="call-value">{Math.round(prefs.voices * 100)}%</output>
       </label>
       {friends.map((f) => (
-        <label key={f.id} className="call-setting friend">
+        <label key={f.id} className="call-setting friend range">
           <span>{f.name}</span>
           <input
             type="range"
             min={0}
-            max={1}
+            max={MAX_VOICE_VOLUME}
             step={0.05}
             value={f.volume}
             onChange={(e) => onVolume(f.name, Number(e.target.value))}
             aria-label={`How loud ${f.name} is`}
           />
+          <output className="call-value">{Math.round(f.volume * 100)}%</output>
         </label>
       ))}
       <label className="call-check">
