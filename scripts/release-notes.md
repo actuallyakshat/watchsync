@@ -1,5 +1,10 @@
 Watch the same movie with friends on separate Macs, in sync. Everyone plays their own copy; pause, play or seek on any Mac and it happens for everyone. No accounts.
 
+## New in 0.8.3: natural voice boost
+
+- **Louder, clearer friends out of the box**: incoming call voices now run through a gentle leveler and safety limiter on the call's shared 48 kHz audio engine, lifting quiet speech by ~5 dB while keeping loud moments from clipping or jumping up. Falls back automatically if macOS interrupts Web Audio mid-call.
+- **Volume boost up to 300%**: both the master **Voices** slider and each friend's volume slider now go up to 300% with percentage readouts (in Call Settings and on tile hover), so you don't need to crank your Mac's volume to hear a quiet friend.
+
 ## New in 0.8.2: in-app mpv repair
 
 - **Built-in mpv repair**: if `mpv` crashes right after launch (for example, after an interrupted Homebrew upgrade leaves libraries like `ffmpeg` out of step), WatchSync now explains what happened and offers a **Fix mpv** button. With your go-ahead, it updates `mpv` and its outdated libraries with Homebrew (falling back to reinstalling `mpv` if needed) and reopens your movie automatically.
